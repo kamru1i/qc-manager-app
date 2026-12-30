@@ -209,14 +209,20 @@ export const chutiService = {
     const now = new Date().toISOString();
 
     // 1. Update request status in leave_delete_requests
-    const { error: reqError } = await supabase
+    // Some callers pass leaveId for both arguments; update by id when distinct,
+    // otherwise update any pending request(s) linked to leave_id.
+    const reqQuery = supabase
       .from('leave_delete_requests')
       .update({
         status: approve ? 'approved' : 'rejected',
         reviewed_by: reviewerId,
         reviewed_at: now,
-      } as any)
-      .eq('id', requestId);
+      } as any);
+
+    const { error: reqError } =
+      requestId && requestId !== leaveId
+        ? await reqQuery.eq('id', requestId)
+        : await reqQuery.eq('leave_id', leaveId).eq('status', 'pending');
 
     if (reqError) return { error: reqError };
 

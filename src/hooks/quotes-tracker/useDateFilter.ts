@@ -13,9 +13,14 @@ export function useDateFilter({
   const [selectedDate, setSelectedDate] = useState("");
   const [dateInputVal, setDateInputVal] = useState("");
   const specificDateRef = useRef<HTMLInputElement>(null);
+  const isInternalInputRef = useRef(false);
 
-  // Sync text input (DD-MM-YYYY) with selectedDate (YYYY-MM-DD)
+  // Sync text input (DD-MM-YYYY) with external selectedDate (YYYY-MM-DD) changes
   useEffect(() => {
+    if (isInternalInputRef.current) {
+      isInternalInputRef.current = false;
+      return;
+    }
     if (selectedDate) {
       const parts = selectedDate.split("-");
       if (parts.length === 3) {
@@ -69,6 +74,7 @@ export function useDateFilter({
             const mm = String(month).padStart(2, "0");
             const dd = String(day).padStart(2, "0");
             const dateValue = `${yyyy}-${mm}-${dd}`;
+            isInternalInputRef.current = true;
             setSelectedDate(dateValue);
             onYearChange?.(yyyy);
             onMonthChange?.(mm);
@@ -76,6 +82,7 @@ export function useDateFilter({
           }
         }
       }
+      isInternalInputRef.current = true;
       setSelectedDate("");
     },
     [onYearChange, onMonthChange],

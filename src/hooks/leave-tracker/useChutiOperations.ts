@@ -415,15 +415,30 @@ export const useChutiOperations = ({
     try {
       const { data: existing, error: checkError } = await supabase
         .from('chuti')
-        .select('date')
+        .select('date, leave_type')
         .eq('user_id', sessionUser.id)
         .in('date', allDates)
+        .neq('status', 'rejected')
         .is('deleted_at', null);
 
       if (checkError) throw checkError;
 
-      if (existing && existing.length > 0) {
-        const dupStrings = existing.map((e) => formatDate(e.date)).join(', ');
+      const conflictingDates = Array.from(
+        new Set(
+          (existing || [])
+            .filter((e) => {
+              if (leaveType === 'Full Leave' || e.leave_type === 'Full Leave') return true;
+              if (leaveType === 'Early Leave' || leaveType === 'Late Join' || leaveType === 'Overtime') {
+                return e.leave_type === leaveType;
+              }
+              return false;
+            })
+            .map((e) => e.date)
+        )
+      );
+
+      if (conflictingDates.length > 0) {
+        const dupStrings = conflictingDates.map((d) => formatDate(d)).join(', ');
         setMessage({ type: 'error', text: `Data has already been submitted for these dates: ${dupStrings}` });
         setSubmitting(false);
         return;
@@ -444,7 +459,24 @@ export const useChutiOperations = ({
       setSelectedSupervisors([]);
       setShowAddLeaveModal(false);
     } catch (err) {
-      console.warn('Online submission failed, falling back to offline storage:', err);
+      const pgErr = err as { code?: string; status?: number; message?: string; name?: string };
+      const errMsgLower = String(pgErr?.message || '').toLowerCase();
+      const isNetworkFailure =
+        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+        (!pgErr?.code &&
+          (pgErr?.name === 'AbortError' ||
+            pgErr?.name === 'TypeError' ||
+            errMsgLower.includes('failed to fetch') ||
+            errMsgLower.includes('network') ||
+            errMsgLower.includes('load failed') ||
+            errMsgLower.includes('timed out')));
+
+      if (!isNetworkFailure) {
+        setMessage({ type: 'error', text: 'Failed to submit leave request: ' + (pgErr?.message || 'Unknown error') });
+        return;
+      }
+
+      console.warn('Online submission failed due to network error, falling back to offline storage:', err);
       try {
         const addedTempRecords: ChutiRecord[] = [];
         for (const item of datesWithAdjustment) {
@@ -607,12 +639,10 @@ export const useChutiOperations = ({
       }));
 
       setMessage({ type: 'success', text: 'Leave removal request submitted to Admin for approval.' });
-      toast.success('Leave removal request submitted for Admin approval.');
       fetchRecords();
     } catch (err) {
       console.error(err);
       setMessage({ type: 'error', text: 'Failed to request removal: ' + ((err as Error).message || 'unknown error') });
-      toast.error('Failed to request leave removal.');
     } finally {
       setSubmittingRemoval(false);
       setShowRequestRemovalModal(false);
@@ -717,7 +747,9 @@ export const useChutiOperations = ({
       const bypassSupervisor = 
         profile?.needs_supervisor_approval === false ||
         isAdminRole(profile) ||
-        profile?.role === 'supervisor';
+        profile?.role === 'supervisor' ||
+        !profile?.supervisor_ids ||
+        profile.supervisor_ids.length === 0;
 
       const updates = {
         date: revisionDate,
@@ -764,6 +796,8 @@ export const useChutiOperations = ({
     e.preventDefault();
     if (!adminEditRecord) return;
     setSubmitting(true);
+    let prevUserRecords: ChutiRecord[] | null = null;
+    let prevAdminRecords: ChutiRecordWithProfile[] | null = null;
     
     try {
       const isFullLeave = adminEditLeaveType === 'Full Leave';
@@ -850,8 +884,14 @@ export const useChutiOperations = ({
         admin_edit_status: 'none'
       };
 
-      setUserRecords(prev => prev.map(r => r.id === adminEditRecord.id ? { ...r, ...updates } : r));
-      setAdminRecords(prev => prev.map(r => r.id === adminEditRecord.id ? { ...r, ...updates } : r));
+      setUserRecords(prev => {
+        prevUserRecords = prev;
+        return prev.map(r => r.id === adminEditRecord.id ? { ...r, ...updates } : r);
+      });
+      setAdminRecords(prev => {
+        prevAdminRecords = prev;
+        return prev.map(r => r.id === adminEditRecord.id ? { ...r, ...updates } : r);
+      });
 
       const { error } = await supabase
         .from('chuti')
@@ -867,6 +907,8 @@ export const useChutiOperations = ({
         text: 'Leave info successfully updated.' 
       });
     } catch (err) {
+      if (prevUserRecords) setUserRecords(prevUserRecords);
+      if (prevAdminRecords) setAdminRecords(prevAdminRecords);
       setMessage({ type: 'error', text: 'An error occurred while editing: ' + (err as Error).message });
     } finally {
       setSubmitting(false);
@@ -936,6 +978,8 @@ export const useChutiOperations = ({
 
     setSubmittingRevision(true);
     setReviewingIds(prev => new Set(prev).add(chutiId));
+    let prevUserRecords: ChutiRecord[] | null = null;
+    let prevAdminRecords: ChutiRecordWithProfile[] | null = null;
 
     try {
       let targets: ChutiRecordWithProfile[] = [];
@@ -961,6 +1005,9 @@ export const useChutiOperations = ({
         ? 'Admin'
         : (profile?.username || (isSupervisor ? 'Supervisor' : 'Admin'));
       const senderRole = isSupervisor ? 'supervisor' : 'admin';
+
+      prevUserRecords = userRecords;
+      prevAdminRecords = adminRecords;
 
       await Promise.all(targets.map(async (t) => {
         const updates = buildStatusUpdatePayload(t, {
@@ -998,6 +1045,8 @@ export const useChutiOperations = ({
       setRevisionPromptText('');
       fetchRecords();
     } catch (err) {
+      if (prevUserRecords) setUserRecords(prevUserRecords);
+      if (prevAdminRecords) setAdminRecords(prevAdminRecords);
       setMessage({ type: 'error', text: 'Failed to complete action: ' + (err as Error).message });
     } finally {
       setSubmittingRevision(false);

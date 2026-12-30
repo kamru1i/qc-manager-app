@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 
 
 /** Trusted origins for CORS — only these or matching patterns are reflected back. */
-const ALLOWED_ORIGINS = [
+const ALLOWED_ORIGINS = new Set([
   'https://chuti.bnfcorporate.com',
   'https://qc-manager-app.vercel.app',
   'tauri://localhost',
@@ -14,20 +14,28 @@ const ALLOWED_ORIGINS = [
   'https://localhost',
   'http://localhost:3000',
   'http://localhost:3001',
-];
+]);
+
+const DEFAULT_ALLOWED_ORIGIN = 'https://chuti.bnfcorporate.com';
 
 function isOriginAllowed(origin: string): boolean {
   if (!origin) return false;
-  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
   try {
     const url = new URL(origin);
-    const host = url.hostname;
+    const host = url.hostname.toLowerCase();
     if (host.endsWith('.bnfcorporate.com') || host === 'bnfcorporate.com') return true;
-    if (host.endsWith('.vercel.app') || host === 'vercel.app') return true;
-    if (host === 'localhost' || host === '127.0.0.1') return true;
-    if (url.protocol === 'tauri:' || url.protocol === 'capacitor:' || host === 'tauri.localhost') return true;
+    if (host === 'qc-manager-app.vercel.app' || (host.startsWith('qc-manager-app-') && host.endsWith('.vercel.app'))) {
+      return true;
+    }
+    if (url.protocol === 'tauri:' || url.protocol === 'capacitor:' || host === 'tauri.localhost') {
+      return true;
+    }
+    if (process.env.NODE_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1')) {
+      return true;
+    }
   } catch {
-    if (origin.startsWith('tauri://') || origin.startsWith('capacitor://') || origin.includes('tauri.localhost')) {
+    if (origin.startsWith('tauri://') || origin.startsWith('capacitor://')) {
       return true;
     }
   }
@@ -36,18 +44,36 @@ function isOriginAllowed(origin: string): boolean {
 
 export function getCorsHeaders(request: NextRequest): Record<string, string> {
   const origin = request.headers.get('origin') || '';
-  const allowedOrigin = isOriginAllowed(origin) ? origin : ALLOWED_ORIGINS[0];
+  const allowedOrigin = isOriginAllowed(origin) ? origin : DEFAULT_ALLOWED_ORIGIN;
 
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Vary': 'Origin',
   };
 }
 
 /**
+ * Extracts a client IP address preferring trusted reverse-proxy headers
+ * (Vercel / Nginx) over spoofable multi-hop forwarded headers.
+ */
+export function getClientIp(request: NextRequest): string {
+  const vercelForwarded = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
+  if (vercelForwarded) return vercelForwarded;
+
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  if (forwarded) return forwarded;
+
+  return '127.0.0.1';
+}
+
+/**
  * Bounded in-memory rate limiter.
- * Automatically prunes stale entries to prevent unbounded growth.
+ * Automatically prunes stale entries and evicts oldest keys to prevent unbounded growth.
  */
 export class RateLimiter {
   private map = new Map<string, number[]>();
@@ -63,13 +89,13 @@ export class RateLimiter {
 
   /**
    * Returns true if the key has exceeded the rate limit.
-   * Automatically prunes expired timestamps and evicts stale entries.
+   * Automatically prunes expired timestamps and evicts stale/oldest entries.
    */
   isLimited(key: string): boolean {
     const now = Date.now();
 
-    // Periodic cleanup: evict stale entries when map grows too large
-    if (this.map.size > this.maxEntries) {
+    // Periodic cleanup: evict stale entries when map reaches capacity
+    if (this.map.size >= this.maxEntries) {
       for (const [k, timestamps] of this.map) {
         const active = timestamps.filter(t => now - t < this.windowMs);
         if (active.length === 0) {
@@ -78,14 +104,21 @@ export class RateLimiter {
           this.map.set(k, active);
         }
       }
+      // If still at capacity under a distinct-IP flood, evict oldest entries (FIFO)
+      while (this.map.size >= this.maxEntries) {
+        const oldestKey = this.map.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.map.delete(oldestKey);
+      }
     }
 
-    if (!this.map.has(key)) {
+    const existing = this.map.get(key);
+    if (!existing) {
       this.map.set(key, [now]);
       return false;
     }
 
-    const timestamps = this.map.get(key)!.filter(t => now - t < this.windowMs);
+    const timestamps = existing.filter(t => now - t < this.windowMs);
     if (timestamps.length >= this.maxRequests) {
       this.map.set(key, timestamps);
       return true;

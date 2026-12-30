@@ -297,11 +297,11 @@ export const UserDashboardView: React.FC<UserDashboardViewProps> = ({
                     Leave settlement review is active for <span className="font-semibold text-theme-text-primary">{broadcastCategory} ({broadcastPeriod === 'H1' ? 'January-June (H1)' : broadcastPeriod === 'H2' ? 'July-December (H2)' : 'Instant'})</span> — {selectedYear}.{' '}
                     {broadcastRemaining < 0 ? (
                       <>
-                        You have an outstanding deficit of <span className="font-semibold text-rose-455 font-mono">{Math.abs(broadcastRemaining)} days</span>. Please select how to resolve it.
+                        You have an outstanding deficit of <span className="font-semibold text-rose-400 font-mono">{Math.abs(broadcastRemaining)} days</span>. Please select how to resolve it.
                       </>
                     ) : (
                       <>
-                        You have <span className="font-semibold text-blue-455 font-mono">{broadcastRemaining} days</span> remaining. Please submit your settlement preferences.
+                        You have <span className="font-semibold text-blue-400 font-mono">{broadcastRemaining} days</span> remaining. Please submit your settlement preferences.
                       </>
                     )}
                   </>

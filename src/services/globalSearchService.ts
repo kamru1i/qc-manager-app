@@ -349,6 +349,34 @@ export function searchLocalEntities(params: {
  * Searches remote database tables (Quotations, Mistakes, Leave, Todos, Rules, Login Codes)
  * with strict role-based access control, date parsing, and maximum 6 results per entity.
  */
+/** Sanitizes user search text before embedding inside a PostgREST .or() ilike expression. */
+function sanitizePostgrestLikeValue(raw: string): string {
+  // Strip PostgREST expression delimiters (comma, parens, asterisk) and escape LIKE wildcards
+  return raw
+    .replace(/[,()*]/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/%/g, '\\%')
+    .replace(/_/g, '\\_')
+    .trim();
+}
+
+/** Extracts a validated ISO date (YYYY-MM-DD) when the query represents a calendar date. */
+function extractIsoDateFromQuery(input: string): string | null {
+  const variants = parseDateVariants(input);
+  for (const v of variants) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    if (match) {
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 2000 && year <= 2100) {
+        return v;
+      }
+    }
+  }
+  return null;
+}
+
 export async function searchRemoteEntities(params: {
   query: string;
   sessionUser: { id: string } | null;
@@ -361,123 +389,177 @@ export async function searchRemoteEntities(params: {
   const qLower = q.toLowerCase();
   if (!q || !sessionUser) return [];
 
+  const safeQ = sanitizePostgrestLikeValue(q);
+  const isoDate = extractIsoDateFromQuery(q);
+  if (!safeQ && !isoDate) return [];
+
   const isAdmin = isAdminRole(profile);
   const isSuper = isSuperadmin(profile);
   const hasTodo = hasTodoAccess(profile);
-  const dateVariants = parseDateVariants(q);
+  const hasQuotes = canAccessModule(profile, null, 'quotes');
+  const hasLeave = canAccessModule(profile, null, 'leave');
 
   const results: SearchResultItem[] = [];
 
-  // Helper to wrap Supabase queries with AbortSignal support
-  const executeQuery = async (p: PromiseLike<any>) => {
+  // Build Asia/Dhaka UTC day bounds when searching by date on timestamptz columns
+  let dhakaDayStartIso: string | null = null;
+  let dhakaDayEndIso: string | null = null;
+  if (isoDate) {
+    const startMs = new Date(`${isoDate}T00:00:00+06:00`).getTime();
+    if (!Number.isNaN(startMs)) {
+      dhakaDayStartIso = new Date(startMs).toISOString();
+      dhakaDayEndIso = new Date(startMs + 24 * 60 * 60 * 1000).toISOString();
+    }
+  }
+
+  // Helper to attach AbortSignal to Supabase PostgREST builders and execute safely
+  const executeQuery = async (builder: { abortSignal?: (s: AbortSignal) => PromiseLike<any> } & PromiseLike<any>) => {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    return p;
+    const finalQuery = signal && typeof builder.abortSignal === 'function' ? builder.abortSignal(signal) : builder;
+    const res = await finalQuery;
+    if (res?.error && !signal?.aborted) {
+      console.warn('[GlobalSearch] Remote query error:', res.error.message || res.error);
+    }
+    return res;
   };
 
   try {
-    // 1. Quotations Search (`records`)
-    // Matches file_name, codename, branch_name, file_type, or submitted_at date
-    const dateFilters = dateVariants.map((d) => `submitted_at.ilike.%${d}%`).join(',');
-    const quotesOr = `file_name.ilike.%${q}%,codename.ilike.%${q}%,branch_name.ilike.%${q}%,file_type.ilike.%${q}%${dateFilters ? `,${dateFilters}` : ''}`;
-
-    let quotesQuery = supabase
-      .from('records')
-      .select('id, user_id, file_name, branch_name, codename, file_type, submitted_at')
-      .or(quotesOr)
-      .order('submitted_at', { ascending: false })
-      .limit(6);
-
-    if (!isAdmin) {
-      quotesQuery = quotesQuery.eq('user_id', sessionUser.id);
-    }
-
-    // 2. Quotation Mistakes Search (`quotation_mistakes`)
-    const mistakeDateFilters = dateVariants.map((d) => `date.ilike.%${d}%`).join(',');
-    const mistakeOr = `filename.ilike.%${q}%,codename.ilike.%${q}%,branch.ilike.%${q}%,mistake_details.ilike.%${q}%,penalty.ilike.%${q}%${mistakeDateFilters ? `,${mistakeDateFilters}` : ''}`;
-
-    let mistakesQuery = supabase
-      .from('quotation_mistakes')
-      .select('id, date, filename, branch, user_id, codename, mistake_details, penalty')
-      .or(mistakeOr)
-      .order('date', { ascending: false })
-      .limit(6);
-
-    if (!isAdmin) {
-      mistakesQuery = mistakesQuery.eq('user_id', sessionUser.id);
-    }
-
-    // 3. Leave Search (`chuti`)
-    // Strictly respects permissions: non-admin users ONLY search their own leave records
-    let leaveQueryPromise: PromiseLike<any>;
-    if (!isAdmin) {
-      const leaveDateFilters = dateVariants.map((d) => `date.ilike.%${d}%`).join(',');
-      const leaveOr = `comment.ilike.%${q}%,leave_type.ilike.%${q}%${leaveDateFilters ? `,${leaveDateFilters}` : ''}`;
-      const leaveQuery = supabase
-        .from('chuti')
-        .select('id, user_id, date, leave_type, status, comment, leave_hour')
-        .eq('user_id', sessionUser.id)
-        .or(leaveOr)
-        .order('date', { ascending: false })
-        .limit(6);
-      leaveQueryPromise = executeQuery(leaveQuery);
-    } else {
-      // Admin: can search across all records by comment, leave_type, date
-      // AND if the query matches employees in profilesList, search by their user IDs
-      const matchingUserIds = profilesList
-        .filter(
-          (p) =>
-            p.username?.toLowerCase().includes(qLower) ||
-            p.codename?.toLowerCase().includes(qLower) ||
-            p.full_name?.toLowerCase().includes(qLower)
-        )
-        .map((p) => p.id)
-        .slice(0, 5);
-
-      const leaveDateFilters = dateVariants.map((d) => `date.ilike.%${d}%`).join(',');
-      let leaveOr = `comment.ilike.%${q}%,leave_type.ilike.%${q}%${leaveDateFilters ? `,${leaveDateFilters}` : ''}`;
-      if (matchingUserIds.length > 0) {
-        leaveOr += `,user_id.in.(${matchingUserIds.join(',')})`;
+    // 1. Quotations Search (`records`) — gated by quotes access
+    let quotesPromise: Promise<{ data: any[] | null; error?: any }> = Promise.resolve({ data: [] });
+    if (hasQuotes) {
+      const clauses: string[] = [];
+      if (safeQ) {
+        clauses.push(
+          `file_name.ilike.%${safeQ}%`,
+          `codename.ilike.%${safeQ}%`,
+          `branch_name.ilike.%${safeQ}%`,
+          `file_type.ilike.%${safeQ}%`
+        );
+      }
+      if (dhakaDayStartIso && dhakaDayEndIso) {
+        clauses.push(`and(submitted_at.gte.${dhakaDayStartIso},submitted_at.lt.${dhakaDayEndIso})`);
       }
 
-      const leaveQuery = supabase
-        .from('chuti')
-        .select('id, user_id, date, leave_type, status, comment, leave_hour')
-        .or(leaveOr)
-        .order('date', { ascending: false })
-        .limit(6);
-      leaveQueryPromise = executeQuery(leaveQuery);
+      if (clauses.length > 0) {
+        let quotesQuery = supabase
+          .from('records')
+          .select('id, user_id, file_name, branch_name, codename, file_type, submitted_at')
+          .or(clauses.join(','))
+          .order('submitted_at', { ascending: false })
+          .limit(6);
+
+        if (!isAdmin) {
+          quotesQuery = quotesQuery.eq('user_id', sessionUser.id);
+        }
+        quotesPromise = executeQuery(quotesQuery);
+      }
+    }
+
+    // 2. Quotation Mistakes Search (`quotation_mistakes`) — gated by quotes access
+    let mistakesPromise: Promise<{ data: any[] | null; error?: any }> = Promise.resolve({ data: [] });
+    if (hasQuotes) {
+      const clauses: string[] = [];
+      if (safeQ) {
+        clauses.push(
+          `filename.ilike.%${safeQ}%`,
+          `codename.ilike.%${safeQ}%`,
+          `branch.ilike.%${safeQ}%`,
+          `mistake_details.ilike.%${safeQ}%`,
+          `penalty.ilike.%${safeQ}%`
+        );
+      }
+      if (isoDate) {
+        clauses.push(`date.eq.${isoDate}`);
+      }
+
+      if (clauses.length > 0) {
+        let mistakesQuery = supabase
+          .from('quotation_mistakes')
+          .select('id, date, filename, branch, user_id, codename, mistake_details, penalty')
+          .or(clauses.join(','))
+          .order('date', { ascending: false })
+          .limit(6);
+
+        if (!isAdmin) {
+          mistakesQuery = mistakesQuery.eq('user_id', sessionUser.id);
+        }
+        mistakesPromise = executeQuery(mistakesQuery);
+      }
+    }
+
+    // 3. Leave Search (`chuti`) — gated by leave access & excludes soft-deleted rows
+    let leaveQueryPromise: Promise<{ data: any[] | null; error?: any }> = Promise.resolve({ data: [] });
+    if (hasLeave) {
+      const clauses: string[] = [];
+      if (safeQ) {
+        clauses.push(`comment.ilike.%${safeQ}%`, `leave_type.ilike.%${safeQ}%`);
+      }
+      if (isoDate) {
+        clauses.push(`date.eq.${isoDate}`);
+      }
+
+      if (isAdmin) {
+        const matchingUserIds = profilesList
+          .filter(
+            (p) =>
+              p.username?.toLowerCase().includes(qLower) ||
+              p.codename?.toLowerCase().includes(qLower) ||
+              p.full_name?.toLowerCase().includes(qLower)
+          )
+          .map((p) => p.id)
+          .slice(0, 5);
+
+        if (matchingUserIds.length > 0) {
+          clauses.push(`user_id.in.(${matchingUserIds.join(',')})`);
+        }
+      }
+
+      if (clauses.length > 0) {
+        let leaveQuery = supabase
+          .from('chuti')
+          .select('id, user_id, date, leave_type, status, comment, leave_hour')
+          .is('deleted_at', null)
+          .or(clauses.join(','))
+          .order('date', { ascending: false })
+          .limit(6);
+
+        if (!isAdmin) {
+          leaveQuery = leaveQuery.eq('user_id', sessionUser.id);
+        }
+        leaveQueryPromise = executeQuery(leaveQuery);
+      }
     }
 
     // 4. Compliance Rules Search (`compliance_rules`)
-    let rulesPromise: PromiseLike<any> | null = null;
-    if (canAccessModule(profile, null, 'rules') || canAccessModule(profile, null, 'quotes')) {
+    let rulesPromise: Promise<{ data: any[] | null; error?: any }> | null = null;
+    if (safeQ && (canAccessModule(profile, null, 'rules') || hasQuotes)) {
       const rulesQuery = supabase
         .from('compliance_rules')
         .select('id, category, sub_category, company_name, title, content')
         .eq('is_deleted', false)
-        .or(`title.ilike.%${q}%,content.ilike.%${q}%,company_name.ilike.%${q}%,category.ilike.%${q}%,sub_category.ilike.%${q}%`)
+        .or(`title.ilike.%${safeQ}%,content.ilike.%${safeQ}%,company_name.ilike.%${safeQ}%,category.ilike.%${safeQ}%,sub_category.ilike.%${safeQ}%`)
         .limit(6);
       rulesPromise = executeQuery(rulesQuery);
     }
 
     // 5. Login Codes Search (`login_codes`) - gated by quotes access
-    let loginCodesPromise: PromiseLike<any> | null = null;
-    if (canAccessModule(profile, null, 'quotes')) {
+    let loginCodesPromise: Promise<{ data: any[] | null; error?: any }> | null = null;
+    if (safeQ && hasQuotes) {
       const loginCodesQuery = supabase
         .from('login_codes')
         .select('login_id, name, code')
-        .or(`login_id.ilike.%${q}%,name.ilike.%${q}%,code.ilike.%${q}%`)
+        .or(`login_id.ilike.%${safeQ}%,name.ilike.%${safeQ}%,code.ilike.%${safeQ}%`)
         .limit(6);
       loginCodesPromise = executeQuery(loginCodesQuery);
     }
 
     // 6. Todos Search (`todos`) - only if permitted
-    let todoQueryPromise: PromiseLike<any> | null = null;
-    if (hasTodo) {
+    let todoQueryPromise: Promise<{ data: any[] | null; error?: any }> | null = null;
+    if (safeQ && hasTodo) {
       let todoQuery = supabase
         .from('todos')
         .select('id, user_id, codename, task, todo_date, status, comment')
-        .or(`task.ilike.%${q}%,comment.ilike.%${q}%,codename.ilike.%${q}%`)
+        .or(`task.ilike.%${safeQ}%,comment.ilike.%${safeQ}%,codename.ilike.%${safeQ}%`)
         .order('created_at', { ascending: false })
         .limit(6);
 
@@ -489,8 +571,8 @@ export async function searchRemoteEntities(params: {
 
     // Execute remote queries in parallel
     const [quotesRes, mistakesRes, leaveRes, rulesRes, loginCodesRes, todosRes] = await Promise.all([
-      executeQuery(quotesQuery),
-      executeQuery(mistakesQuery),
+      quotesPromise,
+      mistakesPromise,
       leaveQueryPromise,
       rulesPromise || Promise.resolve({ data: [] }),
       loginCodesPromise || Promise.resolve({ data: [] }),

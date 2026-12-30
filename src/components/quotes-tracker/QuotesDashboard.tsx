@@ -185,7 +185,9 @@ export default function QuotesDashboard({
       targetTab === "login_codes" ||
       targetTab === "causality" ||
       targetTab === "copy_helper" ||
-      targetTab === "save_file"
+      targetTab === "save_file" ||
+      targetTab === "quick_import" ||
+      targetTab === "mistakes"
     ) {
       onTabChange(targetTab);
     }
@@ -639,21 +641,27 @@ export default function QuotesDashboard({
     showToast,
   });
 
-  // Local helper: Set codename inputs when profile loads
-  useEffect(() => {
-    if (profile) {
-      if (!codenameInput) setCodenameInput(profile.username);
-      if (!ownCodename) setOwnCodename(profile.username);
-      if (!ownFullName) setOwnFullName(profile.full_name || "");
+  const initializedProfileIdRef = useRef<string | null>(null);
 
-      // Auto adjust selected file type based on user permitted types
-      if (profile.allowed_types && profile.allowed_types.length > 0) {
-        if (!profile.allowed_types.includes(fileType)) {
-          setFileType(profile.allowed_types[0] as FileType);
-        }
+  // Local helper: Initialize codename/full-name once per profile ID so user edits aren't overwritten
+  useEffect(() => {
+    if (!profile) return;
+    if (initializedProfileIdRef.current !== profile.id) {
+      initializedProfileIdRef.current = profile.id;
+      setCodenameInput(profile.username);
+      setOwnCodename(profile.username);
+      setOwnFullName(profile.full_name || "");
+    }
+  }, [profile]);
+
+  // Auto adjust selected file type based on user permitted types
+  useEffect(() => {
+    if (profile?.allowed_types && profile.allowed_types.length > 0) {
+      if (!profile.allowed_types.includes(fileType)) {
+        setFileType(profile.allowed_types[0] as FileType);
       }
     }
-  }, [profile, codenameInput, ownCodename, ownFullName, fileType]);
+  }, [profile?.allowed_types, fileType]);
 
   // Dynamic Year Options strictly derived from availableDates
   const dynamicYears = useMemo(() => {
@@ -1303,7 +1311,7 @@ export default function QuotesDashboard({
               </div>
               {passwordFeedback && (
                 <p
-                  className={`text-xs mt-1.5 font-medium ${passwordFeedback.isError ? "text-red-450" : "text-emerald-450"}`}
+                  className={`text-xs mt-1.5 font-medium ${passwordFeedback.isError ? "text-red-400" : "text-emerald-450"}`}
                 >
                   {passwordFeedback.text}
                 </p>
@@ -1612,7 +1620,7 @@ export default function QuotesDashboard({
           codename={ownCodename || profile?.username || ""}
           onSubmitRecord={async (data) => {
             const customSubmittedAt = data.entry_date
-              ? new Date(`${data.entry_date}T12:00:00`).toISOString()
+              ? new Date(`${data.entry_date}T12:00:00+06:00`).toISOString()
               : undefined;
             return await addRecord(
               data.file_name,
@@ -1629,7 +1637,7 @@ export default function QuotesDashboard({
               "success",
               `Successfully submitted ${count} Files!`,
             );
-            fetchRecords();
+            fetchRecords(true);
             fetchAvailableDates();
           }}
         />

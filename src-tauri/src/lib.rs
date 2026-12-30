@@ -30,8 +30,8 @@ pub fn run() {
                 let app_menu = tauri::menu::Menu::default(app.handle())?;
                 let _ = app.set_menu(app_menu);
             }
-            // Set up system tray menu
-            let open_item = MenuItem::with_id(app, "open", "Open QC Manager", true, None::<&str>)?;
+            // Set up system tray menu (main window starts visible/maximized)
+            let open_item = MenuItem::with_id(app, "open", "Close QC Manager", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
 
@@ -53,7 +53,9 @@ pub fn run() {
                             let is_visible = window.is_visible().unwrap_or(false);
                             if is_visible {
                                 // Hide the window
-                                window.hide().unwrap();
+                                if let Err(err) = window.hide() {
+                                    log::warn!("Failed to hide main window: {}", err);
+                                }
                                 #[cfg(target_os = "macos")]
                                 let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
@@ -65,8 +67,13 @@ pub fn run() {
                                 #[cfg(target_os = "macos")]
                                 let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
 
-                                window.show().unwrap();
-                                window.set_focus().unwrap();
+                                let _ = window.unminimize();
+                                if let Err(err) = window.show() {
+                                    log::warn!("Failed to show main window: {}", err);
+                                }
+                                if let Err(err) = window.set_focus() {
+                                    log::warn!("Failed to focus main window: {}", err);
+                                }
 
                                 // Update menu text to "Close QC Manager"
                                 let state: State<TrayMenuState> = app.state();
@@ -85,8 +92,13 @@ pub fn run() {
                         if button == tauri::tray::MouseButton::Left {
                             let app = _tray.app_handle();
                             if let Some(window) = app.get_webview_window("main") {
-                                window.show().unwrap();
-                                window.set_focus().unwrap();
+                                let _ = window.unminimize();
+                                if let Err(err) = window.show() {
+                                    log::warn!("Failed to show main window on tray double-click: {}", err);
+                                }
+                                if let Err(err) = window.set_focus() {
+                                    log::warn!("Failed to focus main window on tray double-click: {}", err);
+                                }
 
                                 // Update menu text to "Close QC Manager"
                                 let state: State<TrayMenuState> = app.state();
@@ -104,7 +116,9 @@ pub fn run() {
                 // Prevent window from closing completely
                 api.prevent_close();
                 // Hide it to the system tray
-                window.hide().unwrap();
+                if let Err(err) = window.hide() {
+                    log::warn!("Failed to hide main window on close request: {}", err);
+                }
 
                 // Hide dock icon on macOS
                 #[cfg(target_os = "macos")]
@@ -124,8 +138,13 @@ pub fn run() {
         tauri::RunEvent::Reopen { .. } => {
             if let Some(window) = _app_handle.get_webview_window("main") {
                 let _ = _app_handle.set_activation_policy(tauri::ActivationPolicy::Regular);
-                window.show().unwrap();
-                let _ = window.set_focus();
+                let _ = window.unminimize();
+                if let Err(err) = window.show() {
+                    log::warn!("Failed to show main window on reopen: {}", err);
+                }
+                if let Err(err) = window.set_focus() {
+                    log::warn!("Failed to focus main window on reopen: {}", err);
+                }
 
                 // Update menu text to "Close QC Manager"
                 let state: State<TrayMenuState> = _app_handle.state();

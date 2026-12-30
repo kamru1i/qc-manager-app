@@ -34,8 +34,18 @@ export function useFormDraft<T>({
 }: UseFormDraftOptions<T>) {
   const [storedDraft, setStoredDraft] = useState<StoredDraft<T> | null>(null);
   const [isDraftModalOpen, setIsDraftModalOpen] = useState(false);
-  const wasEnabledRef = useRef(false);
+  const lastCheckedKeyRef = useRef<string | null>(null);
   const isActivelyRestoringRef = useRef(false);
+  const restoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (restoreTimerRef.current) {
+        clearTimeout(restoreTimerRef.current);
+        restoreTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const checkMeaningful = useCallback(
     (data: T): boolean => {
@@ -47,15 +57,16 @@ export function useFormDraft<T>({
     [customIsMeaningful, formType],
   );
 
-  // Check for existing draft on mount or when enabled transitions from false to true
+  // Check for existing draft on mount, enable transition, or when userId/formType resolves
   useEffect(() => {
     if (!enabled) {
-      wasEnabledRef.current = false;
+      lastCheckedKeyRef.current = null;
       return;
     }
 
-    if (!wasEnabledRef.current) {
-      wasEnabledRef.current = true;
+    const checkKey = `${userId || 'anon'}:${formType}`;
+    if (lastCheckedKeyRef.current !== checkKey) {
+      lastCheckedKeyRef.current = checkKey;
       const draft = getDraft<T>(userId, formType);
       if (draft && checkMeaningful(draft.data)) {
         setStoredDraft(draft);
@@ -66,7 +77,8 @@ export function useFormDraft<T>({
 
   // Debounced auto-save when formData changes
   useEffect(() => {
-    if (!enabled || !wasEnabledRef.current || isDraftModalOpen || isActivelyRestoringRef.current) {
+    const checkKey = `${userId || 'anon'}:${formType}`;
+    if (!enabled || lastCheckedKeyRef.current !== checkKey || isDraftModalOpen || isActivelyRestoringRef.current) {
       return;
     }
 
@@ -111,7 +123,9 @@ export function useFormDraft<T>({
     } finally {
       setIsDraftModalOpen(false);
       // Allow the state setters to flush before re-enabling auto-save
-      setTimeout(() => {
+      if (restoreTimerRef.current) clearTimeout(restoreTimerRef.current);
+      restoreTimerRef.current = setTimeout(() => {
+        restoreTimerRef.current = null;
         isActivelyRestoringRef.current = false;
       }, 100);
     }

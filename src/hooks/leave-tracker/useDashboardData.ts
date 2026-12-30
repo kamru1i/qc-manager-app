@@ -97,74 +97,73 @@ export const useDashboardData = (
   // Fetch Chuti Records based on Role with SWR and parallel network fetches
   const fetchRecords = useCallback(async () => {
     if (!sessionUser || !profile) return;
-
-    // 1. SWR Instant Paint: Load cached data immediately into state (0ms)
-    try {
-      const cachedChuti = await getCacheData('chuti_cache');
-      const unsyncedRecords = await getOfflineRecords();
-
-      const deletedIds = new Set(
-        unsyncedRecords.filter(r => r.action === 'delete').map(r => r.id)
-      );
-      const updatedRecordsMap = new Map(
-        unsyncedRecords.filter(r => r.action === 'update').map(r => [r.id, r.data])
-      );
-
-      const mergedChuti = cachedChuti
-        .filter(r => !deletedIds.has(r.id))
-        .map(r => {
-          const updates = updatedRecordsMap.get(r.id);
-          if (updates) {
-            return { ...r, ...updates };
-          }
-          return r;
-        });
-
-      const pendingInserts = unsyncedRecords.filter(r => r.action === 'insert' || !r.action);
-      const finalChuti = [...pendingInserts, ...mergedChuti];
-
-      if (finalChuti.length > 0) {
-        if (isAdminRole(profile) || profile.role === 'supervisor') {
-          setAdminRecords(sortChutiRecordsDescending(finalChuti as ChutiRecordWithProfile[]));
-        }
-        const loggedInUserChuti = finalChuti.filter(r => r.user_id === sessionUser.id);
-        setUserRecords(sortChutiRecordsDescending(loggedInUserChuti));
-      }
-
-      const cachedResponses = await getCacheData('holiday_responses_cache');
-      if (cachedResponses.length > 0) {
-        setHolidayResponses(cachedResponses);
-      }
-
-      const cachedSettlements = await getCacheData('settlements_cache');
-      if (cachedSettlements.length > 0) {
-        setLeaveSettlements(cachedSettlements);
-      }
-
-      const cachedSettings = await getGlobalSettingsCache();
-      if (cachedSettings) {
-        setGlobalSettings(cachedSettings);
-      }
-    } catch (err) {
-      console.error('Error loading offline cache in SWR phase:', err);
-    } finally {
-      setInitialFetchDone(true);
-    }
-
-    // If offline, we are done
-    if (typeof window !== 'undefined' && !navigator.onLine) {
-      return;
-    }
-
     if (fetchingRef.current) return;
     fetchingRef.current = true;
 
     try {
+      // 1. SWR Instant Paint: Load cached data immediately into state (0ms)
+      try {
+        const cachedChuti = await getCacheData('chuti_cache');
+        const unsyncedRecords = await getOfflineRecords();
+
+        const deletedIds = new Set(
+          unsyncedRecords.filter(r => r.action === 'delete').map(r => r.id)
+        );
+        const updatedRecordsMap = new Map(
+          unsyncedRecords.filter(r => r.action === 'update').map(r => [r.id, r.data])
+        );
+
+        const mergedChuti = cachedChuti
+          .filter(r => !deletedIds.has(r.id))
+          .map(r => {
+            const updates = updatedRecordsMap.get(r.id);
+            if (updates) {
+              return { ...r, ...updates };
+            }
+            return r;
+          });
+
+        const pendingInserts = unsyncedRecords.filter(r => r.action === 'insert' || !r.action);
+        const finalChuti = [...pendingInserts, ...mergedChuti];
+
+        if (finalChuti.length > 0) {
+          if (isAdminRole(profile) || profile.role === 'supervisor') {
+            setAdminRecords(sortChutiRecordsDescending(finalChuti as ChutiRecordWithProfile[]));
+          }
+          const loggedInUserChuti = finalChuti.filter(r => r.user_id === sessionUser.id);
+          setUserRecords(sortChutiRecordsDescending(loggedInUserChuti));
+        }
+
+        const cachedResponses = await getCacheData('holiday_responses_cache');
+        if (cachedResponses.length > 0) {
+          setHolidayResponses(cachedResponses);
+        }
+
+        const cachedSettlements = await getCacheData('settlements_cache');
+        if (cachedSettlements.length > 0) {
+          setLeaveSettlements(cachedSettlements);
+        }
+
+        const cachedSettings = await getGlobalSettingsCache();
+        if (cachedSettings) {
+          setGlobalSettings(cachedSettings);
+        }
+      } catch (err) {
+        console.error('Error loading offline cache in SWR phase:', err);
+      } finally {
+        setInitialFetchDone(true);
+      }
+
+      // If offline, we are done
+      if (typeof window !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+
       const syncStartedAt = new Date().toISOString();
 
       // Define parallel promises for Chuti, Holiday Responses, and Settlements
-      const fetchAdminChutiPromise = async (): Promise<ChutiRecordWithProfile[]> => {
-        if (!isAdminRole(profile) && profile.role !== 'supervisor') return [];
+      const fetchAdminChutiPromise = async (): Promise<{ data: ChutiRecordWithProfile[]; ok: boolean }> => {
+        if (!isAdminRole(profile) && profile.role !== 'supervisor') return { data: [], ok: false };
         const lastChutiSync = await getSyncTimestamp('chuti');
         if (lastChutiSync) {
           const { data: deltaRaw, error } = await supabase
@@ -182,10 +181,10 @@ export const useDashboardData = (
             if (deletedIds.length > 0) await removeCacheItems('chuti_cache', deletedIds);
 
             const fullCachedChuti = await getCacheData('chuti_cache');
-            return fullCachedChuti as ChutiRecordWithProfile[];
+            return { data: fullCachedChuti as ChutiRecordWithProfile[], ok: true };
           } else if (!error) {
             const fullCachedChuti = await getCacheData('chuti_cache');
-            return fullCachedChuti as ChutiRecordWithProfile[];
+            return { data: fullCachedChuti as ChutiRecordWithProfile[], ok: true };
           }
         }
 
@@ -194,6 +193,7 @@ export const useDashboardData = (
         let page = 0;
         const pageSize = 1000;
         let hasMore = true;
+        let hadError = false;
         const chutiCutoff = new Date();
         chutiCutoff.setDate(chutiCutoff.getDate() - 90);
         const chutiCutoffStr = chutiCutoff.toISOString().split('T')[0];
@@ -210,7 +210,10 @@ export const useDashboardData = (
             .order('date', { ascending: false })
             .range(from, to);
 
-          if (error) break;
+          if (error) {
+            hadError = true;
+            break;
+          }
           if (data && data.length > 0) {
             allData = [...allData, ...(data as unknown as ChutiRecordWithProfile[])];
             if (data.length < pageSize) hasMore = false;
@@ -219,10 +222,10 @@ export const useDashboardData = (
             hasMore = false;
           }
         }
-        return allData;
+        return { data: allData, ok: !hadError };
       };
 
-      const fetchUserChutiPromise = async (): Promise<ChutiRecord[]> => {
+      const fetchUserChutiPromise = async (): Promise<{ data: ChutiRecord[]; ok: boolean }> => {
         const lastUserChutiSync = await getSyncTimestamp('chuti_user');
         if (lastUserChutiSync) {
           const { data: deltaRaw, error } = await supabase
@@ -245,9 +248,12 @@ export const useDashboardData = (
             });
             const mergedUserRecords = sortChutiRecordsDescending(Array.from(mergedMap.values()));
             if (deletedIds.size > 0) await removeCacheItems('chuti_cache', Array.from(deletedIds));
-            return mergedUserRecords;
+            return { data: mergedUserRecords, ok: true };
           } else if (!error) {
-            return sortChutiRecordsDescending((await getCacheData('chuti_cache')).filter(r => r.user_id === sessionUser.id));
+            return {
+              data: sortChutiRecordsDescending((await getCacheData('chuti_cache')).filter(r => r.user_id === sessionUser.id)),
+              ok: true,
+            };
           }
         }
 
@@ -257,97 +263,93 @@ export const useDashboardData = (
           .eq('user_id', sessionUser.id)
           .is('deleted_at', null)
           .order('date', { ascending: false });
-        return !fullErr && recordsRaw ? sortChutiRecordsDescending(recordsRaw as unknown as ChutiRecord[]) : [];
+        return !fullErr && recordsRaw
+          ? { data: sortChutiRecordsDescending(recordsRaw as unknown as ChutiRecord[]), ok: true }
+          : { data: [], ok: false };
       };
 
-      const fetchHolidayResponsesPromise = async (): Promise<GovtHolidayResponse[]> => {
+      const fetchHolidayResponsesPromise = async (): Promise<{ data: GovtHolidayResponse[]; ok: boolean }> => {
         if (isAdminRole(profile) || profile.role === 'supervisor') {
           const { data, error } = await supabase
             .from('govt_holiday_responses')
             .select(`${GOVT_HOLIDAY_RESPONSE_COLUMNS}, profiles (full_name, username)`)
             .order('created_at', { ascending: false })
             .limit(1000);
-          return !error && data ? (data as unknown as GovtHolidayResponse[]) : [];
+          return !error && data ? { data: data as unknown as GovtHolidayResponse[], ok: true } : { data: [], ok: false };
         } else {
           const { data, error } = await supabase
             .from('govt_holiday_responses')
             .select(GOVT_HOLIDAY_RESPONSE_COLUMNS)
             .eq('user_id', sessionUser.id)
             .order('created_at', { ascending: false });
-          return !error && data ? (data as unknown as GovtHolidayResponse[]) : [];
+          return !error && data ? { data: data as unknown as GovtHolidayResponse[], ok: true } : { data: [], ok: false };
         }
       };
 
-      const fetchSettlementsPromise = async (): Promise<LeaveSettlement[]> => {
+      const fetchSettlementsPromise = async (): Promise<{ data: LeaveSettlement[]; ok: boolean }> => {
         if (isAdminRole(profile) || profile.role === 'supervisor') {
           const { data, error } = await supabase
             .from('leave_settlements')
             .select(`${LEAVE_SETTLEMENT_COLUMNS}, profiles!leave_settlements_user_id_fkey (full_name, username)`)
             .order('created_at', { ascending: false })
             .limit(1000);
-          return !error && data ? (data as unknown as LeaveSettlement[]) : [];
+          return !error && data ? { data: data as unknown as LeaveSettlement[], ok: true } : { data: [], ok: false };
         } else {
           const { data, error } = await supabase
             .from('leave_settlements')
             .select(LEAVE_SETTLEMENT_COLUMNS)
             .eq('user_id', sessionUser.id)
             .order('created_at', { ascending: false });
-          return !error && data ? (data as unknown as LeaveSettlement[]) : [];
+          return !error && data ? { data: data as unknown as LeaveSettlement[], ok: true } : { data: [], ok: false };
         }
       };
 
       // 2. Execute all network requests in parallel
-      const [adminRecordsData, userRecordsData, responsesData, settlementsData] = await Promise.all([
+      const [adminRes, userRes, responsesRes, settlementsRes] = await Promise.all([
         fetchAdminChutiPromise(),
         fetchUserChutiPromise(),
         fetchHolidayResponsesPromise(),
         fetchSettlementsPromise(),
       ]);
 
-      // 3. Update React states
-      if (isAdminRole(profile) || profile.role === 'supervisor') {
-        if (adminRecordsData.length > 0) {
-          setAdminRecords(sortChutiRecordsDescending(adminRecordsData));
-        }
+      // 3. Update React states (including valid empty arrays when last row is deleted)
+      if ((isAdminRole(profile) || profile.role === 'supervisor') && adminRes.ok) {
+        setAdminRecords(sortChutiRecordsDescending(adminRes.data));
       }
-      if (userRecordsData.length > 0) {
-        setUserRecords(sortChutiRecordsDescending(userRecordsData));
+      if (userRes.ok) {
+        setUserRecords(sortChutiRecordsDescending(userRes.data));
       }
-      if (responsesData.length > 0) {
-        setHolidayResponses(responsesData);
+      if (responsesRes.ok) {
+        setHolidayResponses(responsesRes.data);
       }
-      if (settlementsData.length > 0) {
-        setLeaveSettlements(settlementsData);
+      if (settlementsRes.ok) {
+        setLeaveSettlements(settlementsRes.data);
       }
 
       // 4. Asynchronously merge fetched data into IndexedDB cache
       try {
-        const recordsToCache = (isAdminRole(profile) || profile.role === 'supervisor')
-          ? adminRecordsData
-          : userRecordsData;
-        if (recordsToCache.length > 0) {
-          await mergeCacheData('chuti_cache', recordsToCache);
-        }
-
         if (isAdminRole(profile) || profile.role === 'supervisor') {
-          if (adminRecordsData.length > 0) {
+          if (adminRes.ok) {
+            if (adminRes.data.length > 0) await mergeCacheData('chuti_cache', adminRes.data);
             await setSyncTimestamp('chuti', syncStartedAt);
           }
         }
-        if (userRecordsData.length > 0) {
+        if (userRes.ok) {
+          if (userRes.data.length > 0) await mergeCacheData('chuti_cache', userRes.data);
           await setSyncTimestamp('chuti_user', syncStartedAt);
         }
 
-        if (responsesData.length > 0) {
-          await setCacheData('holiday_responses_cache', responsesData);
+        if (responsesRes.ok) {
+          await setCacheData('holiday_responses_cache', responsesRes.data);
           await setSyncTimestamp('govt_holiday_responses', syncStartedAt);
         }
-        if (settlementsData.length > 0) {
-          await setCacheData('settlements_cache', settlementsData);
+        if (settlementsRes.ok) {
+          await setCacheData('settlements_cache', settlementsRes.data);
           await setSyncTimestamp('leave_settlements', syncStartedAt);
         }
 
-        purgeStaleCacheData('chuti_cache', 'date', 90).catch(() => {});
+        // Retain 2 years (730 days) of history so delta-synced annual leave quotas are never truncated
+        purgeStaleCacheData('chuti_cache', 'date', 730).catch(() => {});
       } catch (cacheErr) {
         console.error('Failed to update chuti cache:', cacheErr);
       }
@@ -364,53 +366,58 @@ export const useDashboardData = (
     if (!profile || !sessionUser) return false;
 
     setLoading(true);
-    const { error } = await holidaysService.saveGlobalLeaveSettings(
-      newSettings as unknown as Record<string, unknown>,
-    );
+    try {
+      const { error } = await holidaysService.saveGlobalLeaveSettings(
+        newSettings as unknown as Record<string, unknown>,
+      );
 
-    if (error) {
-      setMessage({ type: 'error', text: 'Failed to save settings: ' + error.message });
-      setLoading(false);
-      return false;
-    }
-
-    const updatedProfile: Profile = {
-      ...profile,
-      global_settings: { ...(profile.global_settings || {}), ...newSettings },
-    };
-    setProfile(updatedProfile);
-    const updatedProfilesList = (profilesListRef.current || []).map(p => ({
-      ...p,
-      global_settings: { ...(p.global_settings || {}), ...newSettings },
-    }));
-    setProfilesList(updatedProfilesList);
-    profilesListRef.current = updatedProfilesList;
-
-    setGlobalSettings(newSettings);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('global_settings_cache', JSON.stringify(newSettings));
-        if (sessionUser) {
-          const cacheKey = `cached_profile_${sessionUser.id}`;
-          const raw = localStorage.getItem(cacheKey);
-          if (raw) {
-            const p = JSON.parse(raw);
-            p.global_settings = { ...(p.global_settings || {}), ...newSettings };
-            localStorage.setItem(cacheKey, JSON.stringify(p));
-          }
-        }
-        setCacheData('profiles_cache', updatedProfilesList).catch(() => {});
-      } catch (e) {
-        console.warn('Error updating local global_settings cache:', e);
+      if (error) {
+        setMessage({ type: 'error', text: 'Failed to save settings: ' + error.message });
+        return false;
       }
-    }
-    if (!options?.silent) {
-      setMessage({ type: 'success', text: 'Leave quota settings successfully updated!' });
-    }
-    setLoading(false);
-    await fetchRecords();
 
-    return true;
+      const updatedProfile: Profile = {
+        ...profile,
+        global_settings: { ...(profile.global_settings || {}), ...newSettings },
+      };
+      setProfile(updatedProfile);
+      const updatedProfilesList = (profilesListRef.current || []).map(p => ({
+        ...p,
+        global_settings: { ...(p.global_settings || {}), ...newSettings },
+      }));
+      setProfilesList(updatedProfilesList);
+      profilesListRef.current = updatedProfilesList;
+
+      setGlobalSettings(newSettings);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem('global_settings_cache', JSON.stringify(newSettings));
+          if (sessionUser) {
+            const cacheKey = `cached_profile_${sessionUser.id}`;
+            const raw = localStorage.getItem(cacheKey);
+            if (raw) {
+              const p = JSON.parse(raw);
+              p.global_settings = { ...(p.global_settings || {}), ...newSettings };
+              localStorage.setItem(cacheKey, JSON.stringify(p));
+            }
+          }
+          setCacheData('profiles_cache', updatedProfilesList).catch(() => {});
+        } catch (e) {
+          console.warn('Error updating local global_settings cache:', e);
+        }
+      }
+      if (!options?.silent) {
+        setMessage({ type: 'success', text: 'Leave quota settings successfully updated!' });
+      }
+      await fetchRecords();
+
+      return true;
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Failed to save settings: ' + (err instanceof Error ? err.message : String(err)) });
+      return false;
+    } finally {
+      setLoading(false);
+    }
   }, [profile, sessionUser, fetchRecords, setMessage, setProfile, setProfilesList]);
 
   const handleAdminUpdateHolidayResponse = useCallback(async (
@@ -424,41 +431,46 @@ export const useDashboardData = (
     if (!profile || !isAdminRole(profile)) return false;
 
     setLoading(true);
-    const { error } = await holidaysService.convertGovtHolidayResponse(
-      targetUserId,
-      holidayDate,
-      response,
-    );
+    try {
+      const { error } = await holidaysService.convertGovtHolidayResponse(
+        targetUserId,
+        holidayDate,
+        response,
+      );
 
-    if (error) {
-      setMessage({ type: 'error', text: 'Failed to update response: ' + error.message });
-      setLoading(false);
-      return false;
-    }
-
-    if (response === 'paid' && salaryMonth) {
-      const year = salaryYear || new Date().getFullYear().toString();
-      try {
-        await chutiService.createLeaveSettlement({
-          user_id: targetUserId,
-          year,
-          period: 'Instant',
-          leave_category: 'Govt Holiday',
-          remaining_days: 1,
-          action_type: 'payment',
-          payment_days: 1,
-          status: 'processed',
-          action_by: `Government Holiday dated ${formatDate(holidayDate)} (${holidayName || 'Govt Holiday'}) was converted to payment with ${salaryMonth} ${year} salary.`,
-        });
-      } catch (e) {
-        console.error('Failed to create payment settlement log:', e);
+      if (error) {
+        setMessage({ type: 'error', text: 'Failed to update response: ' + error.message });
+        return false;
       }
-    }
 
-    setMessage({ type: 'success', text: 'Holiday response updated successfully!' });
-    setLoading(false);
-    fetchRecords();
-    return true;
+      if (response === 'paid' && salaryMonth) {
+        const year = salaryYear || new Date().getFullYear().toString();
+        try {
+          await chutiService.createLeaveSettlement({
+            user_id: targetUserId,
+            year,
+            period: 'Instant',
+            leave_category: 'Govt Holiday',
+            remaining_days: 1,
+            action_type: 'payment',
+            payment_days: 1,
+            status: 'processed',
+            action_by: `Government Holiday dated ${formatDate(holidayDate)} (${holidayName || 'Govt Holiday'}) was converted to payment with ${salaryMonth} ${year} salary.`,
+          });
+        } catch (e) {
+          console.error('Failed to create payment settlement log:', e);
+        }
+      }
+
+      setMessage({ type: 'success', text: 'Holiday response updated successfully!' });
+      await fetchRecords();
+      return true;
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Failed to update response: ' + (err instanceof Error ? err.message : String(err)) });
+      return false;
+    } finally {
+      setLoading(false);
+    }
   }, [profile, fetchRecords, setMessage]);
 
   const handleSaveLeaveSettlementsBulk = useCallback(async (
@@ -646,11 +658,15 @@ export const useDashboardData = (
 
 
 
+  const lastAutoFetchKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!loading && sessionUser && profile) {
-      fetchRecords();
-    }
-  }, [loading, sessionUser, profile, fetchRecords]);
+    if (!sessionUser || !profile) return;
+    const fetchKey = `${sessionUser.id}:${profile.id}:${profile.role}`;
+    if (lastAutoFetchKeyRef.current === fetchKey) return;
+    lastAutoFetchKeyRef.current = fetchKey;
+    fetchRecords();
+  }, [sessionUser, profile, fetchRecords]);
 
   // Load last viewed notification timestamp
   useEffect(() => {
@@ -822,23 +838,28 @@ export const useDashboardData = (
       return;
     }
     setLoading(true);
-    const res = await syncOfflineData();
-    setLoading(false);
+    try {
+      const res = await syncOfflineData();
 
-    if (res.success) {
-      const conflictCount = res.conflicts?.length || 0;
-      if (conflictCount > 0) {
-        setMessage({ type: 'error', text: `${res.syncedCount} records synced, ${conflictCount} conflicts detected.` });
-        res.conflicts.forEach((c: SyncConflict) => {
-          toast.error(c.reason, { duration: 8000, id: `conflict-${c.recordId}` });
-        });
+      if (res.success) {
+        const conflictCount = res.conflicts?.length || 0;
+        if (conflictCount > 0) {
+          setMessage({ type: 'error', text: `${res.syncedCount} records synced, ${conflictCount} conflicts detected.` });
+          res.conflicts.forEach((c: SyncConflict) => {
+            toast.error(c.reason, { duration: 8000, id: `conflict-${c.recordId}` });
+          });
+        } else {
+          setMessage({ type: 'success', text: `${res.syncedCount} offline records synced!` });
+        }
+        checkOfflineQueue();
+        await fetchRecords();
       } else {
-        setMessage({ type: 'success', text: `${res.syncedCount} offline records synced!` });
+        setMessage({ type: 'error', text: res.error || 'Sync failed.' });
       }
-      checkOfflineQueue();
-      fetchRecords();
-    } else {
-      setMessage({ type: 'error', text: res.error || 'Sync failed.' });
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Sync failed: ' + (err instanceof Error ? err.message : String(err)) });
+    } finally {
+      setLoading(false);
     }
   };
 

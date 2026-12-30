@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { isNativeApp } from "@/utils/envHelper";
+import { isMobileApp } from "@/utils/apiUrlHelper";
 
 interface SafeAreaInsets {
   top: number;
@@ -28,11 +29,16 @@ export const SafeAreaProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     const checkNative = isNativeApp();
+    const checkMobile = isMobileApp();
+    let active = true;
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
 
     const measureInsets = async () => {
-      if (typeof window === "undefined") return;
+      if (typeof window === "undefined" || !document.body) return;
 
       let overlaps = true;
+      let measuredTop = 0;
+      let measuredBottom = 0;
 
       // 1. Create a temporary hidden DOM element to measure env() values
       const div = document.createElement("div");
@@ -43,18 +49,20 @@ export const SafeAreaProvider: React.FC<{ children: React.ReactNode }> = ({
       div.style.height = "env(safe-area-inset-top, 0px)";
       div.style.visibility = "hidden";
       div.style.pointerEvents = "none";
-      document.body.appendChild(div);
 
-      const computedStyle = window.getComputedStyle(div);
-      const measuredTop = parseInt(computedStyle.height) || 0;
+      try {
+        document.body.appendChild(div);
+        const computedStyle = window.getComputedStyle(div);
+        measuredTop = parseInt(computedStyle.height, 10) || 0;
 
-      div.style.height = "env(safe-area-inset-bottom, 0px)";
-      const measuredBottom = parseInt(computedStyle.height) || 0;
+        div.style.height = "env(safe-area-inset-bottom, 0px)";
+        measuredBottom = parseInt(computedStyle.height, 10) || 0;
+      } finally {
+        div.remove();
+      }
 
-      document.body.removeChild(div);
-
-      // 2. If running natively, inspect if the status bar actually overlaps the webview viewport
-      if (checkNative) {
+      // 2. Only inspect Capacitor StatusBar on native mobile platforms (not Tauri Desktop)
+      if (checkMobile) {
         try {
           const { StatusBar } = await import("@capacitor/status-bar");
           const info = await StatusBar.getInfo();
@@ -64,6 +72,8 @@ export const SafeAreaProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
 
+      if (!active) return;
+
       setInsets({
         top: overlaps ? measuredTop : 0,
         bottom: measuredBottom,
@@ -71,16 +81,25 @@ export const SafeAreaProvider: React.FC<{ children: React.ReactNode }> = ({
       });
     };
 
+    const scheduleMeasure = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        void measureInsets();
+      }, 100);
+    };
+
     // Run initial measurement
-    measureInsets();
+    void measureInsets();
 
     // Re-measure on resize or orientation change
-    window.addEventListener("resize", measureInsets);
-    window.addEventListener("orientationchange", measureInsets);
+    window.addEventListener("resize", scheduleMeasure);
+    window.addEventListener("orientationchange", scheduleMeasure);
 
     return () => {
-      window.removeEventListener("resize", measureInsets);
-      window.removeEventListener("orientationchange", measureInsets);
+      active = false;
+      if (resizeTimer) clearTimeout(resizeTimer);
+      window.removeEventListener("resize", scheduleMeasure);
+      window.removeEventListener("orientationchange", scheduleMeasure);
     };
   }, []);
 

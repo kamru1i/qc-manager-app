@@ -1,7 +1,7 @@
 import { supabase } from '@/utils/supabase';
 import { profilesService, adminService } from '@/services';
 import { toast } from 'sonner';
-import { MENU_TABS, CONFIGURABLE_ROLES } from '@/utils/menuTabsRegistry';
+import { CONFIGURABLE_ROLES } from '@/utils/menuTabsRegistry';
 import { isSuperadmin, isAdminRole, canAdminManageFeatureFlag } from '@/utils/permissionService';
 import { FLAG_TO_TAB_KEY } from '@/utils/featureFlagsRegistry';
 import { useAppEventBus } from '@/contexts/AppEventBusContext';
@@ -11,75 +11,43 @@ import type { TempAccessEntry } from '@/utils/dashboardHelpers';
 export function useProfileSettingsHandlers(props: any, stateHook: any) {
   const { emit } = useAppEventBus();
   const { profile, setProfile, sessionUser, profilesList, refreshProfiles } = props;
-  const { state, dispatch, hasChanges, ...setters } = stateHook;
   const {
     editUsername,
-    setEditUsername,
     editFullName,
-    setEditFullName,
     editJobRole,
-    setEditJobRole,
     editWorkingHours,
-    setEditWorkingHours,
     editBreakTime,
-    setEditBreakTime,
     profileSignInTime,
-    setProfileSignInTime,
     profileSignOutTime,
-    setProfileSignOutTime,
     editHasChutiAccess,
-    setEditHasChutiAccess,
     editNeedsApproval,
-    setEditNeedsApproval,
     editSupervisorIds,
-    setEditSupervisorIds,
     editEligibleOfficeLeave,
-    setEditEligibleOfficeLeave,
     editEligibleGovtHoliday,
-    setEditEligibleGovtHoliday,
     editAllowOvertime,
-    setEditAllowOvertime,
     editAllowReserve,
-    setEditAllowReserve,
     editHasQuotesAccess,
-    setEditHasQuotesAccess,
     editAllowedTypes,
-    setEditAllowedTypes,
     editCanManageRules,
-    setEditCanManageRules,
     editKpiSkills,
-    setEditKpiSkills,
     editKpiDeptIndicators,
-    setEditKpiDeptIndicators,
     editKpiOtherDeptIndicators,
-    setEditKpiOtherDeptIndicators,
     editPerformsDataEntry,
-    setEditPerformsDataEntry,
     editDepartment,
-    setEditDepartment,
     editPerformsOtherDeptTasks,
-    setEditPerformsOtherDeptTasks,
     editOtherDepartment,
-    setEditOtherDepartment,
     editDelegatedLeaveSupervisorId,
-    setEditDelegatedLeaveSupervisorId,
     editDelegatedKpiSupervisorId,
-    setEditDelegatedKpiSupervisorId,
     newPassword,
     setNewPassword,
     confirmNewPassword,
     setConfirmNewPassword,
-    passwordSubmitting,
     setPasswordSubmitting,
-    showPasswordFields,
     setShowPasswordFields,
-    syncedProfileId,
-    setSyncedProfileId,
     sanitizerRules,
     setSanitizerRules,
     sanitizerInput,
     setSanitizerInput,
-    sanitizerSubmitting,
     setSanitizerSubmitting,
     roleVisibility,
     setRoleVisibility,
@@ -87,30 +55,19 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
     setActiveRoleVisKey,
     supervisorAccessOverrides,
     setSupervisorAccessOverrides,
-    selectedSupervisorId,
-    setSelectedSupervisorId,
     featureFlags,
     setFeatureFlags,
     userFeatureFlags,
-    setUserFeatureFlags,
-    adminDelegatedFlags,
     setAdminDelegatedFlags,
     activeFlagKey,
     setActiveFlagKey,
     tempAccess,
     setTempAccess,
-    tempSubmitting,
     setTempSubmitting,
     tempForm,
     setTempForm,
-    submitting,
     setSubmitting,
-    isCodenameEditable,
-    setIsCodenameEditable,
-    activeSubTab,
     setActiveSubTab,
-    currentTimestamp,
-    setCurrentTimestamp,
   } = stateHook;
 
   const effectiveAdminDelegatedFlags = props.effectiveAdminDelegatedFlags;
@@ -139,7 +96,7 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
       };
       const updatedProfile = { ...profile, global_settings: updatedGs };
       setProfile(updatedProfile);
-      if (sessionUser) {
+      if (sessionUser?.id) {
         localStorage.setItem(`cached_profile_${sessionUser.id}`, JSON.stringify(updatedProfile));
       }
       emit('profile-updated', updatedProfile);
@@ -189,21 +146,20 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
 
   const handleSaveSettings = async (e?: React.SyntheticEvent) => {
     if (e) e.preventDefault();
-    if (!sessionUser || !profile) return;
+    if (!sessionUser?.id || !profile) return;
     setSubmitting(true);
 
     try {
-      // Helper to retrieve fresh global_settings from DB before updating, preventing stale state overwrites
-      const fetchFreshGs = async () => {
-        const { data: fresh } = await supabase
-          .from('profiles')
-          .select('global_settings')
-          .eq('id', sessionUser.id)
-          .maybeSingle();
-        return (fresh?.global_settings as Record<string, any>) || profile.global_settings || {};
-      };
+      // Retrieve fresh global_settings from DB before updating; abort on error to avoid overwriting with stale state
+      const { data: fresh, error: freshErr } = await supabase
+        .from('profiles')
+        .select('global_settings')
+        .eq('id', sessionUser.id)
+        .maybeSingle();
 
-      const freshGs = await fetchFreshGs();
+      if (freshErr) throw freshErr;
+      const freshGs = (fresh?.global_settings as Record<string, any>) || profile.global_settings || {};
+
       const globalSettingsUpdate = {
         ...freshGs,
         user_feature_flags: userFeatureFlags,
@@ -337,7 +293,7 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
   };
 
   const handleSaveSanitizerRules = async (nextRules: SanitizerRule[]) => {
-    if (!profile || !isSuperadmin(profile)) return;
+    if (!sessionUser?.id || !profile || !isSuperadmin(profile)) return;
     setSanitizerSubmitting(true);
     try {
       // RPC updates only the sanitizer_rules key across all profiles,
@@ -389,7 +345,7 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
     nextVisible: boolean
   ) => {
     const itemKey = `${role}:${tabKey}`;
-    if (!profile || !isSuperadmin(profile) || activeRoleVisKey === itemKey) return;
+    if (!sessionUser?.id || !profile || !isSuperadmin(profile) || activeRoleVisKey === itemKey) return;
 
     const roleMap = { ...(roleVisibility[role] || {}), [tabKey]: nextVisible };
     const next: Record<string, Record<string, boolean>> = { ...roleVisibility, [role]: roleMap };
@@ -414,7 +370,7 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
   };
 
   const handleToggleFeatureFlag = async (flagKey: string, nextEnabled: boolean) => {
-    if (!profile || activeFlagKey === flagKey) return;
+    if (!sessionUser?.id || !profile || activeFlagKey === flagKey) return;
     if (!isSuperadmin(profile) && !canAdminManageFeatureFlag(profile, flagKey, profile.global_settings)) {
       toast.error('You do not have permission to manage this feature flag.');
       return;
@@ -466,7 +422,7 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
   };
 
   const handleToggleAdminDelegation = async (flagKey: string, nextDelegated: boolean) => {
-    if (!profile || !isSuperadmin(profile) || activeFlagKey === `delegate:${flagKey}`) return;
+    if (!sessionUser?.id || !profile || !isSuperadmin(profile) || activeFlagKey === `delegate:${flagKey}`) return;
 
     const nextDelegatedFlags = { ...(effectiveAdminDelegatedFlags || {}), [flagKey]: nextDelegated };
     setActiveFlagKey(`delegate:${flagKey}`);
@@ -522,7 +478,7 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
   };
 
   const handleSaveTempAccess = async (nextEntries: TempAccessEntry[]) => {
-    if (!profile || !isSuperadmin(profile)) return;
+    if (!sessionUser?.id || !profile || !isSuperadmin(profile)) return;
     setTempSubmitting(true);
     try {
       const { error } = await supabase.rpc('set_temp_access', { p_entries: nextEntries });
@@ -591,11 +547,15 @@ export function useProfileSettingsHandlers(props: any, stateHook: any) {
   };
 
   const handleRemoveTempAccess = (entry: TempAccessEntry) => {
+    const entryType = entry.target_type || 'role';
     handleSaveTempAccess(
-      tempAccess.filter(
-        (t: TempAccessEntry) =>
-          !(t.role === entry.role && t.tabKey === entry.tabKey && t.expires_at === entry.expires_at)
-      )
+      tempAccess.filter((t: TempAccessEntry) => {
+        const tType = t.target_type || 'role';
+        const isSameTarget = entryType === 'user'
+          ? tType === 'user' && (t.user_id === entry.user_id && t.user_codename === entry.user_codename)
+          : tType === 'role' && t.role === entry.role;
+        return !(isSameTarget && t.tabKey === entry.tabKey && t.expires_at === entry.expires_at && t.action === entry.action);
+      })
     );
   };
 

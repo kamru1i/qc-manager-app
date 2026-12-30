@@ -64,9 +64,14 @@ export const CustomEntryModal: React.FC<CustomEntryModalProps> = ({
   };
   const [customDate, setCustomDate] = useState("");
   const [modalDateInputVal, setModalDateInputVal] = useState("");
+  const isInternalDateInputRef = useRef(false);
 
-  // Sync text input with customDate
+  // Sync text input with external customDate changes
   useEffect(() => {
+    if (isInternalDateInputRef.current) {
+      isInternalDateInputRef.current = false;
+      return;
+    }
     if (customDate) {
       const parts = customDate.split("-");
       if (parts.length === 3) {
@@ -117,11 +122,13 @@ export const CustomEntryModal: React.FC<CustomEntryModalProps> = ({
           const yyyy = String(year);
           const mm = String(month).padStart(2, "0");
           const dd = String(day).padStart(2, "0");
+          isInternalDateInputRef.current = true;
           setCustomDate(`${yyyy}-${mm}-${dd}`);
           return;
         }
       }
     }
+    isInternalDateInputRef.current = true;
     setCustomDate("");
   };
 
@@ -224,12 +231,12 @@ export const CustomEntryModal: React.FC<CustomEntryModalProps> = ({
     }
   };
 
-  // Close on Escape key press
+  // Close on Escape key press (blocked while submitting)
   const handleEscape = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !submitting) onClose();
     },
-    [onClose],
+    [onClose, submitting],
   );
 
   useEffect(() => {
@@ -241,11 +248,19 @@ export const CustomEntryModal: React.FC<CustomEntryModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center px-4 animate-fade-in">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Custom Date Entry"
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center px-4 animate-fade-in"
+    >
       <div className="bg-theme-card-bg border border-theme-border-input p-6 pb-14 rounded-2xl w-full max-w-3xl shadow-2xl relative max-h-[90vh] overflow-y-auto custom-scrollbar">
         <button
+          type="button"
+          disabled={submitting}
           onClick={onClose}
-          className="absolute right-4 top-4 text-theme-text-muted hover:text-theme-text-primary transition-all cursor-pointer"
+          aria-label="Close modal"
+          className="absolute right-4 top-4 text-theme-text-muted hover:text-theme-text-primary transition-all cursor-pointer disabled:opacity-50"
         >
           <X className="h-5 w-5" />
         </button>

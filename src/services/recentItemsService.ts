@@ -56,7 +56,7 @@ export function isRecentItemAuthorized(
   profile: Profile | null,
   sessionUser?: { id: string } | null
 ): boolean {
-  if (!profile) return true;
+  if (!profile) return false;
 
   switch (item.type) {
     case 'user':
@@ -89,12 +89,14 @@ export function isRecentItemAuthorized(
 
     case 'navigation': {
       const tab = item.metadata.tab;
+      const subtab = item.metadata.subtab;
+      if (subtab === 'user_management') return canAccessModule(profile, null, 'user_management');
       if (!tab) return true;
       if (tab === 'chuti' || tab === 'leave') return canAccessModule(profile, null, 'leave');
       if (tab === 'quotes') return canAccessModule(profile, null, 'quotes');
       if (tab === 'todo') return hasTodoAccess(profile) || canAccessModule(profile, null, 'todo');
       if (tab === 'kpi') return canAccessModule(profile, null, 'kpi');
-      if (tab === 'user_management') return isAdminRole(profile);
+      if (tab === 'user_management') return canAccessModule(profile, null, 'user_management');
       return true;
     }
 
@@ -112,7 +114,7 @@ export function getRecentItems(
   profile?: Profile | null,
   sessionUser?: { id: string } | null
 ): RecentItem[] {
-  if (typeof window === 'undefined') return [];
+  if (typeof window === 'undefined' || !profile) return [];
 
   const key = getStorageKey(userId);
   try {
@@ -133,7 +135,7 @@ export function getRecentItems(
         typeof (entry as RecentItem).timestamp === 'number'
       ) {
         const item = entry as RecentItem;
-        if (!profile || isRecentItemAuthorized(item, profile, sessionUser)) {
+        if (isRecentItemAuthorized(item, profile, sessionUser)) {
           sanitized.push(item);
         }
       }
@@ -158,7 +160,8 @@ export function recordRecentItem(
   const key = getStorageKey(userId);
   try {
     const raw = localStorage.getItem(key);
-    const existing: RecentItem[] = raw ? JSON.parse(raw) : [];
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    const existing: RecentItem[] = Array.isArray(parsed) ? (parsed as RecentItem[]) : [];
 
     // Sanitize metadata to store ONLY lightweight keys, avoiding database rows
     const cleanMetadata: RecentItemDestination = {
@@ -210,7 +213,8 @@ export function removeRecentItem(userId: string | undefined, itemId: string): Re
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return [];
-    const existing: RecentItem[] = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    const existing: RecentItem[] = Array.isArray(parsed) ? (parsed as RecentItem[]) : [];
     const updated = existing.filter((item) => item.id !== itemId);
     localStorage.setItem(key, JSON.stringify(updated));
     return updated;

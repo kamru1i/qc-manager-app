@@ -192,22 +192,33 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
 
       const originalRecord = records.find((r) => r.id === id);
       const currentSubAt = originalRecord ? getCellValue(originalRecord, "submitted_at") : new Date().toISOString();
-      const d = new Date(currentSubAt);
-      const origTime = isNaN(d.getTime()) ? new Date() : d;
-      const newDate = new Date(origTime);
-      newDate.setFullYear(year, month - 1, day);
+      const origTimeHHMM = formatTimeToHHMM(currentSubAt) || "00:00";
+      const yyyy = String(year).padStart(4, "0");
+      const mm = String(month).padStart(2, "0");
+      const dd = String(day).padStart(2, "0");
+      const candidateIso = `${yyyy}-${mm}-${dd}T${origTimeHHMM}:00+06:00`;
+      const newDate = new Date(candidateIso);
+      // Reject rollover calendar dates like 31-02-2026
+      if (isNaN(newDate.getTime()) || formatDateToYYYYMMDD(newDate.toISOString()) !== `${yyyy}-${mm}-${dd}`) {
+        return;
+      }
       targetField = "submitted_at";
       finalValue = newDate.toISOString();
     } else if (field === "submitted_time") {
       if (!value) return; // Time cannot be empty
       const originalRecord = records.find((r) => r.id === id);
       const currentSubAt = originalRecord ? getCellValue(originalRecord, "submitted_at") : new Date().toISOString();
-      const d = new Date(currentSubAt);
-      const origDate = isNaN(d.getTime()) ? new Date() : d;
+      const origDateYMD = formatDateToYYYYMMDD(currentSubAt) || formatDateToYYYYMMDD(new Date().toISOString());
       const [hours, minutes] = value.split(":").map(Number);
-      if (hours !== undefined && minutes !== undefined) {
-        const newDate = new Date(origDate);
-        newDate.setHours(hours, minutes, 0, 0);
+      if (
+        hours !== undefined && minutes !== undefined &&
+        !isNaN(hours) && !isNaN(minutes) &&
+        hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59
+      ) {
+        const hh = String(hours).padStart(2, "0");
+        const min = String(minutes).padStart(2, "0");
+        const newDate = new Date(`${origDateYMD}T${hh}:${min}:00+06:00`);
+        if (isNaN(newDate.getTime())) return;
         targetField = "submitted_at";
         finalValue = newDate.toISOString();
       } else {
@@ -234,15 +245,9 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
             ? updated.file_name.replace(/ \[(SOLD|UNSOLD)\]$/, "").trim()
             : origCleanName;
 
-        const origDate = new Date(originalRecord.submitted_at);
-        const updatedDate = updated.submitted_at ? new Date(updated.submitted_at) : null;
-        const submittedAtMatches = !updatedDate || (
-          !isNaN(origDate.getTime()) && !isNaN(updatedDate.getTime()) &&
-          origDate.getFullYear() === updatedDate.getFullYear() &&
-          origDate.getMonth() === updatedDate.getMonth() &&
-          origDate.getDate() === updatedDate.getDate() &&
-          origDate.getHours() === updatedDate.getHours() &&
-          origDate.getMinutes() === updatedDate.getMinutes()
+        const submittedAtMatches = !updated.submitted_at || (
+          formatDateToYYYYMMDD(originalRecord.submitted_at) === formatDateToYYYYMMDD(updated.submitted_at) &&
+          formatTimeToHHMM(originalRecord.submitted_at) === formatTimeToHHMM(updated.submitted_at)
         );
 
         const matchesOriginal =
@@ -281,48 +286,7 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
     if (!originalRecord) return;
 
     setSavingRows((prev) => ({ ...prev, [id]: true }));
-
-    const finalUpdates: Partial<RecordItem> = { ...updates };
-    const type = finalUpdates.file_type || originalRecord.file_type;
-
-    if (type === "Sale") {
-      const currentName = finalUpdates.file_name || originalRecord.file_name;
-      const cleanName = currentName.replace(/ \[(SOLD|UNSOLD)\]$/, "");
-      const originalStatus = originalRecord.file_name.endsWith("[UNSOLD]")
-        ? "UNSOLD"
-        : "SOLD";
-      finalUpdates.file_name = `${cleanName} [${originalStatus}]`;
-    } else {
-      if (originalRecord.file_type === "Sale") {
-        const currentName = finalUpdates.file_name || originalRecord.file_name;
-        finalUpdates.file_name = currentName.replace(/ \[(SOLD|UNSOLD)\]$/, "");
-      }
-    }
-
-    const success = await onSaveInline(id, finalUpdates);
-    if (success) {
-      setEditedRecords((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
-    }
-    setSavingRows((prev) => ({ ...prev, [id]: false }));
-  };
-
-  const handleBulkSave = async () => {
-    if (!onBulkSaveInline) return;
-    const ids = Object.keys(editedRecords);
-    if (ids.length === 0) return;
-
-    setBulkSaving(true);
-
-    const formattedUpdates: Record<string, Partial<RecordItem>> = {};
-    for (const id of ids) {
-      const updates = editedRecords[id];
-      const originalRecord = records.find((r) => r.id === id);
-      if (!originalRecord) continue;
-
+    try {
       const finalUpdates: Partial<RecordItem> = { ...updates };
       const type = finalUpdates.file_type || originalRecord.file_type;
 
@@ -335,23 +299,68 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
         finalUpdates.file_name = `${cleanName} [${originalStatus}]`;
       } else {
         if (originalRecord.file_type === "Sale") {
-          const currentName =
-            finalUpdates.file_name || originalRecord.file_name;
-          finalUpdates.file_name = currentName.replace(
-            / \[(SOLD|UNSOLD)\]$/,
-            "",
-          );
+          const currentName = finalUpdates.file_name || originalRecord.file_name;
+          finalUpdates.file_name = currentName.replace(/ \[(SOLD|UNSOLD)\]$/, "");
         }
       }
 
-      formattedUpdates[id] = finalUpdates;
+      const success = await onSaveInline(id, finalUpdates);
+      if (success) {
+        setEditedRecords((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      }
+    } finally {
+      setSavingRows((prev) => ({ ...prev, [id]: false }));
     }
+  };
 
-    const success = await onBulkSaveInline(formattedUpdates);
-    if (success) {
-      setEditedRecords({});
+  const handleBulkSave = async () => {
+    if (!onBulkSaveInline) return;
+    const ids = Object.keys(editedRecords);
+    if (ids.length === 0) return;
+
+    setBulkSaving(true);
+    try {
+      const formattedUpdates: Record<string, Partial<RecordItem>> = {};
+      for (const id of ids) {
+        const updates = editedRecords[id];
+        const originalRecord = records.find((r) => r.id === id);
+        if (!originalRecord) continue;
+
+        const finalUpdates: Partial<RecordItem> = { ...updates };
+        const type = finalUpdates.file_type || originalRecord.file_type;
+
+        if (type === "Sale") {
+          const currentName = finalUpdates.file_name || originalRecord.file_name;
+          const cleanName = currentName.replace(/ \[(SOLD|UNSOLD)\]$/, "");
+          const originalStatus = originalRecord.file_name.endsWith("[UNSOLD]")
+            ? "UNSOLD"
+            : "SOLD";
+          finalUpdates.file_name = `${cleanName} [${originalStatus}]`;
+        } else {
+          if (originalRecord.file_type === "Sale") {
+            const currentName =
+              finalUpdates.file_name || originalRecord.file_name;
+            finalUpdates.file_name = currentName.replace(
+              / \[(SOLD|UNSOLD)\]$/,
+              "",
+            );
+          }
+        }
+
+        formattedUpdates[id] = finalUpdates;
+      }
+
+      const success = await onBulkSaveInline(formattedUpdates);
+      if (success) {
+        setEditedRecords({});
+      }
+    } finally {
+      setBulkSaving(false);
     }
-    setBulkSaving(false);
   };
 
   useEffect(() => {
@@ -566,18 +575,18 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
   const getBadgeClass = (type: string) => {
     if (type === "Sale")
       return "bg-emerald-950/50 border-emerald-900 text-emerald-450";
-    if (type === "Quote") return "bg-blue-950/50 border-blue-900 text-blue-450";
+    if (type === "Quote") return "bg-blue-950/50 border-blue-900 text-blue-400";
     if (type.startsWith("Requote"))
-      return "bg-purple-950/50 border-purple-900 text-purple-450";
+      return "bg-purple-950/50 border-purple-900 text-purple-400";
     if (type.startsWith("Review") && type !== "Individual Review")
-      return "bg-pink-950/50 border-pink-900 text-pink-450";
+      return "bg-pink-950/50 border-pink-900 text-pink-400";
     if (type === "Individual Review")
-      return "bg-rose-950/50 border-rose-900 text-rose-450";
+      return "bg-rose-950/50 border-rose-900 text-rose-400";
     if (type === "Other Site")
-      return "bg-purple-950/50 border-purple-900 text-purple-450";
+      return "bg-purple-950/50 border-purple-900 text-purple-400";
     if (type === "Van")
-      return "bg-indigo-950/50 border-indigo-900 text-indigo-450";
-    return "bg-teal-950/50 border-teal-900 text-teal-450"; // Bike and fallback
+      return "bg-indigo-950/50 border-indigo-900 text-indigo-400";
+    return "bg-teal-950/50 border-teal-900 text-teal-400"; // Bike and fallback
   };
 
   const handlePrevPage = () => {
@@ -1037,31 +1046,39 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
                         autoFocus
                         className="bg-theme-card-container border border-theme-border-active rounded px-1 py-1 text-theme-text-primary text-xs w-full focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                       >
-                        {[
-                          "ADI",
-                          "RIDE",
-                          "PRIDE",
-                          "PRIDE COMPARE",
-                          "AQ",
-                          "BC",
-                          "GET",
-                          "SORT",
-                          "BRISTOL",
-                          "MK",
-                          "BI",
-                          "EAZY",
-                          "EAZY COMPARE",
-                          "NOTTS",
-                          "SHEFFIELD",
-                          "NN",
-                          "MIDDLESURE",
-                          "IRESURE",
-                          "SWANDRIVE",
-                        ].map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
+                        {(() => {
+                          const defaultBranches = [
+                            "ADI",
+                            "RIDE",
+                            "PRIDE",
+                            "PRIDE COMPARE",
+                            "AQ",
+                            "BC",
+                            "GET",
+                            "SORT",
+                            "BRISTOL",
+                            "MK",
+                            "BI",
+                            "EAZY",
+                            "EAZY COMPARE",
+                            "NOTTS",
+                            "SHEFFIELD",
+                            "NN",
+                            "MIDDLESURE",
+                            "IRESURE",
+                            "SWANDRIVE",
+                          ];
+                          const currentVal = String(getCellValue(r, "branch_name") || "").trim();
+                          const options =
+                            currentVal && !defaultBranches.includes(currentVal)
+                              ? [currentVal, ...defaultBranches]
+                              : defaultBranches;
+                          return options.map((b) => (
+                            <option key={b} value={b}>
+                              {b}
+                            </option>
+                          ));
+                        })()}
                       </select>
                     ) : (
                       <div className="flex items-center justify-center group/br mx-auto w-fit">
@@ -1359,7 +1376,7 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
             </button>
             <button
               onClick={() => handleContextDelete(contextMenu.record)}
-              className="w-full text-left px-3 py-2 text-xs font-bold text-red-400 hover:text-red-300 hover:bg-red-955/20 rounded-lg transition-all cursor-pointer flex items-center gap-2"
+              className="w-full text-left px-3 py-2 text-xs font-bold text-red-400 hover:text-red-300 hover:bg-red-950/20 rounded-lg transition-all cursor-pointer flex items-center gap-2"
             >
               <Trash2 className="h-3.5 w-3.5 text-red-500 stroke-2" />
               Delete

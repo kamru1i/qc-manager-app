@@ -882,3 +882,17 @@ textarea::-moz-selection {
   padding-top: calc(12px + var(--safe-area-inset-top));
 }
 
+@media print {
+  html,
+  body {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

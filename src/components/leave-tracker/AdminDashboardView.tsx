@@ -348,7 +348,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${getDisplayRole(staffProfile?.role, currentUserProfile) === 'admin'
                         ? 'bg-blue-955/60 border-blue-800 text-blue-300'
                         : getDisplayRole(staffProfile?.role, currentUserProfile) === 'supervisor'
-                          ? 'bg-purple-955/60 border-purple-805 text-purple-300'
+                          ? 'bg-purple-955/60 border-purple-800 text-purple-300'
                           : 'bg-blue-955/60 border-blue-805 text-blue-300'
                         }`}>
                         {staffProfile?.job_role || (getDisplayRole(staffProfile?.role, currentUserProfile) === 'user' ? 'Staff' : getRoleLabel(staffProfile?.role, currentUserProfile))}

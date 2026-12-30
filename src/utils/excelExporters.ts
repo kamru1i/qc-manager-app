@@ -1,9 +1,38 @@
 import { User as SupabaseUser } from '@supabase/supabase-js';
 import { Profile, GovtHolidayResponse } from '../types';
 import { ChutiRecord } from './offlineSync';
-import { calculateStats, formatTimeToAMPM, getCleanComment, getLatestActionComment, formatDate, escapeHtml } from './dashboardHelpers';
+import { formatTimeToAMPM, getLatestActionComment, formatDate, escapeHtml } from './dashboardHelpers';
+import { sanitizeSpreadsheetCell } from './formatters';
 import { isTauriApp } from './apiUrlHelper';
 import { saveTauriFile, buildTeamWiseTablesHtml } from './exportCore';
+
+const safeExcelCell = (value: unknown): string => escapeHtml(sanitizeSpreadsheetCell(value));
+
+const sanitizeExportFilename = (name: string): string =>
+  name.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/\s+/g, ' ').trim();
+
+const triggerExcelExport = (
+  html: string,
+  filename: string,
+  onSuccess: () => void,
+  onError: (msg: string) => void
+) => {
+  const safeName = sanitizeExportFilename(filename) || 'export.xls';
+  if (isTauriApp()) {
+    void saveTauriFile(html, safeName, 'Excel Files', 'xls', onSuccess, onError);
+  } else {
+    const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = safeName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    onSuccess();
+  }
+};
 
 export const exportIndividualExcel = (
     userId: string,
@@ -58,23 +87,21 @@ export const exportIndividualExcel = (
 
       rowsHtml += `
         <tr>
-          <td style="mso-number-format:'\\@';">${escapeHtml(formatDate(r.date))}</td>
-          <td>${escapeHtml(r.leave_type)}</td>
-          <td>${escapeHtml(adjustmentVal)}</td>
-          <td>${r.leave_type === 'Full Leave' ? '-' : escapeHtml(`${signInStr} / ${signOutStr}`)}</td>
-          <td>${escapeHtml(leaveHourStr)}</td>
+          <td style="mso-number-format:'\\@';">${safeExcelCell(formatDate(r.date))}</td>
+          <td>${safeExcelCell(r.leave_type)}</td>
+          <td>${safeExcelCell(adjustmentVal)}</td>
+          <td>${r.leave_type === 'Full Leave' ? '-' : safeExcelCell(`${signInStr} / ${signOutStr}`)}</td>
+          <td>${safeExcelCell(leaveHourStr)}</td>
       `;
 
       if (showOvertime) {
         const overtimeStr = r.leave_type === 'Overtime' ? (r.leave_hour ? r.leave_hour.toString().split('.')[0].substring(0, 5) : '-') : '-';
-        rowsHtml += `<td>${escapeHtml(overtimeStr)}</td>`;
+        rowsHtml += `<td>${safeExcelCell(overtimeStr)}</td>`;
       }
 
-
-
       rowsHtml += `
-          <td>${escapeHtml(getLatestActionComment(r.comment, r)) || '-'}</td>
-          <td>${escapeHtml(r.status)}</td>
+          <td>${safeExcelCell(getLatestActionComment(r.comment, r)) || '-'}</td>
+          <td>${safeExcelCell(r.status)}</td>
         </tr>
       `;
     });
@@ -127,20 +154,8 @@ export const exportIndividualExcel = (
     }
     filename += '.xls';
 
-    if (isTauriApp()) {
-      saveTauriFile(html, filename, 'Excel Files', 'xls', onSuccess, onError);
-    } else {
-      const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      onSuccess();
-    }
+    triggerExcelExport(html, filename, onSuccess, onError);
   };
-
 
   // Export summary report for all staff as Excel (HTML format)
   export const exportSummaryExcel = (
@@ -183,11 +198,11 @@ export const exportIndividualExcel = (
       const stats = getUserSummaryStats(p.id);
       html += `
         <tr>
-          <td>${escapeHtml(p.full_name || '')}</td>
-          <td>${escapeHtml((p.username || '').toUpperCase())}</td>
-          <td>${escapeHtml(stats.full)}</td>
-          <td>${escapeHtml(stats.short)}</td>
-          <td>${p.allow_overtime ? escapeHtml(stats.overtime) : '-'}</td>
+          <td>${safeExcelCell(p.full_name || '')}</td>
+          <td>${safeExcelCell((p.username || '').toUpperCase())}</td>
+          <td>${safeExcelCell(stats.full)}</td>
+          <td>${safeExcelCell(stats.short)}</td>
+          <td>${p.allow_overtime ? safeExcelCell(stats.overtime) : '-'}</td>
         </tr>
       `;
     });
@@ -228,21 +243,10 @@ export const exportIndividualExcel = (
     }
     filename += '.xls';
 
-    if (isTauriApp()) {
-      saveTauriFile(html, filename, 'Excel Files', 'xls', onSuccess, onError);
-    } else {
-      const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      onSuccess();
-    }
+    triggerExcelExport(html, filename, onSuccess, onError);
   };
 
-  // Export individual staff report as PDF
+  // Export Govt Holiday Responses as Excel
   export const exportHolidayResponsesExcel = (
     responses: GovtHolidayResponse[],
     onSuccess: () => void,
@@ -259,12 +263,12 @@ export const exportIndividualExcel = (
       const staffCode = r.profiles?.username ? r.profiles.username.toUpperCase() : 'N/A';
       rowsHtml += `
         <tr>
-          <td style="mso-number-format:'\\@';">${escapeHtml(formatDate(r.holiday_date))}</td>
-          <td>${escapeHtml(r.holiday_name)}</td>
-          <td>${escapeHtml(staffName)}</td>
-          <td>${escapeHtml(staffCode)}</td>
+          <td style="mso-number-format:'\\@';">${safeExcelCell(formatDate(r.holiday_date))}</td>
+          <td>${safeExcelCell(r.holiday_name)}</td>
+          <td>${safeExcelCell(staffName)}</td>
+          <td>${safeExcelCell(staffCode)}</td>
           <td>${r.response === 'paid' ? 'Get Paid' : 'Reserve'}</td>
-          <td>${escapeHtml(r.created_at ? new Date(r.created_at).toLocaleString('en-US') : '')}</td>
+          <td>${safeExcelCell(r.created_at ? new Date(r.created_at).toLocaleString('en-US') : '')}</td>
         </tr>
       `;
     });
@@ -294,22 +298,10 @@ export const exportIndividualExcel = (
     `;
 
     const filename = `govt_holiday_responses_${new Date().toISOString().split('T')[0]}.xls`;
-
-    if (isTauriApp()) {
-      saveTauriFile(html, filename, 'Excel Files', 'xls', onSuccess, onError);
-    } else {
-      const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      onSuccess();
-    }
+    triggerExcelExport(html, filename, onSuccess, onError);
   };
 
-  // Export Govt Holiday Responses as PDF
+  // Export Settlements as Excel
   export const exportSettlementsExcel = (
     settlementsData: Array<{
       staffName: string;
@@ -336,11 +328,11 @@ export const exportIndividualExcel = (
     settlementsData.forEach(s => {
       rowsHtml += `
         <tr>
-          <td>${escapeHtml(s.staffName)}</td>
-          <td>${escapeHtml(s.username.toUpperCase())}</td>
-          <td style="mso-number-format:'0.0';">${s.remainingDays}</td>
-          <td>${escapeHtml(s.actionLabel)}</td>
-          <td style="text-transform: capitalize;">${escapeHtml(s.status)}</td>
+          <td>${safeExcelCell(s.staffName)}</td>
+          <td>${safeExcelCell(s.username.toUpperCase())}</td>
+          <td style="mso-number-format:'0.0';">${escapeHtml(s.remainingDays)}</td>
+          <td>${safeExcelCell(s.actionLabel)}</td>
+          <td style="text-transform: capitalize;">${safeExcelCell(s.status)}</td>
         </tr>
       `;
     });
@@ -349,7 +341,7 @@ export const exportIndividualExcel = (
       <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
       <head><meta charset="utf-8"/><style>td { border: 0.5pt solid #ccc; }</style></head>
       <body>
-        <h3>Unified Leave Review & Settlements Report (${year})</h3>
+        <h3>Unified Leave Review & Settlements Report (${escapeHtml(year)})</h3>
         <p><strong>Review Period:</strong> ${escapeHtml(periodLabel)} | <strong>Leave Category:</strong> ${escapeHtml(category)}</p>
         <table border="1">
           <thead>
@@ -370,22 +362,10 @@ export const exportIndividualExcel = (
     `;
 
     const filename = `leave_settlements_${category.replace(/\s+/g, '_')}_${periodLabel.replace(/\s+/g, '_')}_${year}.xls`;
-
-    if (isTauriApp()) {
-      saveTauriFile(html, filename, 'Excel Files', 'xls', onSuccess, onError);
-    } else {
-      const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      onSuccess();
-    }
+    triggerExcelExport(html, filename, onSuccess, onError);
   };
 
-  // Export Settlements as PDF
+  // Export Daily Leaves as Excel
   export const exportDailyLeavesExcel = (
     recordsToExport: ChutiRecord[],
     selectedDate: string,
@@ -411,7 +391,7 @@ export const exportIndividualExcel = (
         </style>
       </head>
       <body>
-        <h2>Team Daily Leave Records - ${formatDate(selectedDate)}</h2>
+        <h2>Team Daily Leave Records - ${escapeHtml(formatDate(selectedDate))}</h2>
         ${tablesHtml}
       </body>
       </html>
@@ -419,19 +399,7 @@ export const exportIndividualExcel = (
 
     const supervisorName = profile?.full_name || profile?.username || 'Supervisor';
     const filename = `${selectedDate}-${supervisorName}'s Team Leave record.xls`;
-
-    if (isTauriApp()) {
-      saveTauriFile(html, filename, 'Excel Files', 'xls', onSuccess, onError);
-    } else {
-      const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      onSuccess();
-    }
+    triggerExcelExport(html, filename, onSuccess, onError);
   };
 
   

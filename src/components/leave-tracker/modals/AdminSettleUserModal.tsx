@@ -397,7 +397,7 @@ export function AdminSettleUserModal({
                   onClick={() => setNegativeResolutionType('salary_deduction')}
                   className={`flex items-center justify-between p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
                     negativeResolutionType === 'salary_deduction'
-                      ? 'bg-rose-955/20 border-rose-500/80 shadow-[0_0_12px_rgba(239,68,68,0.15)]'
+                      ? 'bg-rose-950/20 border-rose-500/80 shadow-[0_0_12px_rgba(239,68,68,0.15)]'
                       : 'bg-theme-page-bg/20 border-theme-border-muted hover:bg-theme-border-muted/40 hover:border-theme-border-input'
                   }`}
                 >
@@ -476,7 +476,7 @@ export function AdminSettleUserModal({
                     }}
                     className={`flex items-center justify-between p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
                       negativeResolutionType === 'adjust_reserve'
-                        ? 'bg-teal-955/20 border-teal-500/80 shadow-[0_0_12px_rgba(20,184,166,0.15)]'
+                        ? 'bg-teal-950/20 border-teal-500/80 shadow-[0_0_12px_rgba(20,184,166,0.15)]'
                         : 'bg-theme-page-bg/20 border-theme-border-muted hover:bg-theme-border-muted/40 hover:border-theme-border-input'
                     }`}
                   >
@@ -519,7 +519,7 @@ export function AdminSettleUserModal({
               <span className="text-theme-text-muted">Total Adjustment/Deduction Days</span>
               <span className={`font-mono font-bold text-sm ${
                 negativeResolutionType === 'salary_deduction' ? 'text-rose-400' :
-                negativeResolutionType === 'adjust_reserve' ? 'text-teal-400' : 'text-purple-450'
+                negativeResolutionType === 'adjust_reserve' ? 'text-teal-400' : 'text-purple-400'
               }`}>
                 {Math.abs(total)} days
               </span>
@@ -651,7 +651,7 @@ export function AdminSettleUserModal({
                   })()}
                 </div>
                 {manualCarryDays < 0 && (
-                  <p className="text-[10px] text-rose-455 font-semibold">
+                  <p className="text-[10px] text-rose-400 font-semibold">
                     ⚠ Carry forward value cannot be negative.
                   </p>
                 )}
@@ -741,7 +741,7 @@ export function AdminSettleUserModal({
                   {/* Cash Payment Option */}
                   <div className="flex items-center justify-between p-3 rounded-xl border bg-theme-card-bg/30 border-theme-border-muted/80 focus-within:border-emerald-500/60 transition-all">
                     <div className="flex items-center gap-3">
-                      <div className="p-1.5 rounded-lg bg-emerald-500/10 border border-emerald-400/30 text-emerald-455">
+                      <div className="p-1.5 rounded-lg bg-emerald-500/10 border border-emerald-400/30 text-emerald-450">
                         <DollarSign className="h-4 w-4" />
                       </div>
                       <div>
@@ -804,7 +804,7 @@ export function AdminSettleUserModal({
                       <button
                         type="button"
                         onClick={() => handleQuickAllocate('payment')}
-                        className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 text-emerald-455 rounded-lg text-[10px] font-bold transition-all cursor-pointer"
+                        className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 text-emerald-450 rounded-lg text-[10px] font-bold transition-all cursor-pointer"
                       >
                         All
                       </button>
@@ -878,7 +878,7 @@ export function AdminSettleUserModal({
                         <button
                           type="button"
                           onClick={() => handleQuickAllocate('adjust_leave')}
-                          className="px-2 py-1 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 text-purple-455 rounded-lg text-[10px] font-bold transition-all cursor-pointer"
+                          className="px-2 py-1 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 text-purple-400 rounded-lg text-[10px] font-bold transition-all cursor-pointer"
                         >
                           All
                         </button>
@@ -916,7 +916,7 @@ export function AdminSettleUserModal({
                 ✓ Unused leave balance is fully allocated.
               </div>
             ) : (
-              <div className="text-[10.5px] text-rose-455 font-semibold flex items-center gap-1 justify-center bg-rose-500/5 py-1 rounded-lg border border-rose-500/10">
+              <div className="text-[10.5px] text-rose-400 font-semibold flex items-center gap-1 justify-center bg-rose-500/5 py-1 rounded-lg border border-rose-500/10">
                 ⚠ Allocated sum ({formatDaysAndHours(allocated, workingHours)}) must exactly match unused balance ({formatDaysAndHours(total, workingHours)}).
               </div>
             )}

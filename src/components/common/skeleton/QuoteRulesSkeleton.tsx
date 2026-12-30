@@ -65,7 +65,7 @@ export const QuoteRulesSkeleton: React.FC<QuoteRulesSkeletonProps> = ({
             <div className="h-4 w-4 bg-red-900/30 rounded shrink-0"></div>
             <div className="h-5 w-48 bg-red-900/25 rounded"></div>
           </div>
-          <div className="bg-red-955/15 border border-red-900/10 rounded-xl p-4.5 space-y-2.5">
+          <div className="bg-red-950/15 border border-red-900/10 rounded-xl p-4.5 space-y-2.5">
             <div className="h-3.5 w-full bg-red-900/20 rounded"></div>
             <div className="h-3.5 w-11/12 bg-red-900/20 rounded"></div>
             <div className="h-3.5 w-3/4 bg-red-900/20 rounded"></div>

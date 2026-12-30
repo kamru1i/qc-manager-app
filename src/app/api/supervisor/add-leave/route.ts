@@ -24,16 +24,18 @@ export async function POST(request: NextRequest) {
 
     // 1. Authenticate supervisor/admin
     const authHeader = request.headers.get('Authorization');
-    if (!authHeader) {
+    const bearerMatch = authHeader?.match(/^Bearer\s+(.+)$/i);
+    const token = bearerMatch?.[1]?.trim();
+    if (!token) {
       return NextResponse.json(
-        { error: 'Unauthorized: Missing Authorization header' },
+        { error: 'Unauthorized: Missing or malformed Authorization header' },
         { status: 401, headers: getCorsHeaders(request) }
       );
     }
 
-    const token = authHeader.replace('Bearer ', '');
     const supabaseWithAuth = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: `Bearer ${token}` } }
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { headers: { Authorization: `Bearer ${token}` } },
     });
 
     const { data: { user }, error: authError } = await supabaseWithAuth.auth.getUser(token);
@@ -79,8 +81,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Parse payload
-    const { insertData } = await request.json();
+    // 2. Parse payload safely
+    const body = await request.json().catch(() => null);
+    const insertData = body && typeof body === 'object' ? (body as Record<string, unknown>).insertData : null;
     if (!insertData || !Array.isArray(insertData) || insertData.length === 0 || insertData.length > 100) {
       return NextResponse.json(
         { error: 'Bad Request: insertData must contain between 1 and 100 records' },
@@ -90,41 +93,64 @@ export async function POST(request: NextRequest) {
 
     // 3. Sanitize & Validate payload: whitelist only allowed fields to prevent injection
     //    of security-sensitive values (status, admin_edit_status, is_edited, etc.)
-    const allowedLeaveTypes = ['Short Leave', 'Early Leave', 'Late Join', 'Full Leave', 'Overtime'];
-    for (const item of insertData) {
-      if (!item.leave_type || !allowedLeaveTypes.includes(String(item.leave_type))) {
-        return NextResponse.json(
-          { error: `Bad Request: Invalid leave_type "${item.leave_type}"` },
-          { status: 400, headers: getCorsHeaders(request) }
-        );
-      }
-      if (!item.date || typeof item.date !== 'string') {
-        return NextResponse.json(
-          { error: 'Bad Request: Missing or invalid date' },
-          { status: 400, headers: getCorsHeaders(request) }
-        );
-      }
-    }
+    const allowedLeaveTypes = new Set(['Short Leave', 'Early Leave', 'Late Join', 'Full Leave', 'Overtime']);
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
 
-    const sanitizedRecords = insertData.map((item: Record<string, unknown>) => ({
-      user_id: item.user_id,
-      date: item.date,
-      leave_type: item.leave_type,
-      adjustment: item.adjustment ?? false,
-      adjusted_hour: item.adjusted_hour ?? null,
-      sign_in_time: item.sign_in_time ?? null,
-      sign_out_time: item.sign_out_time ?? null,
-      leave_hour: item.leave_hour ?? null,
-      reserve_holiday: item.reserve_holiday ?? null,
-      adjust_short_leave: item.adjust_short_leave ?? false,
-      comment: item.comment ?? null,
-      bulk_id: item.bulk_id ?? null,
-      // Server-enforced fields — NOT user-controllable:
-      status: isAdmin ? 'approved' : 'approved_by_supervisor',
-      reserve_adjustment_status: 'none',
-      admin_edit_status: 'none',
-      is_edited: false,
-    }));
+    const sanitizedRecords = [];
+    for (const rawItem of insertData) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+        return NextResponse.json(
+          { error: 'Bad Request: Each record must be an object' },
+          { status: 400, headers: getCorsHeaders(request) }
+        );
+      }
+      const item = rawItem as Record<string, unknown>;
+      if (typeof item.user_id !== 'string' || !uuidRegex.test(item.user_id)) {
+        return NextResponse.json(
+          { error: 'Bad Request: Missing or invalid user_id' },
+          { status: 400, headers: getCorsHeaders(request) }
+        );
+      }
+      if (typeof item.leave_type !== 'string' || !allowedLeaveTypes.has(item.leave_type)) {
+        return NextResponse.json(
+          { error: 'Bad Request: Invalid leave_type' },
+          { status: 400, headers: getCorsHeaders(request) }
+        );
+      }
+      if (typeof item.date !== 'string' || !isoDateRegex.test(item.date)) {
+        return NextResponse.json(
+          { error: 'Bad Request: Missing or invalid date (expected YYYY-MM-DD)' },
+          { status: 400, headers: getCorsHeaders(request) }
+        );
+      }
+      if (item.comment != null && (typeof item.comment !== 'string' || item.comment.length > 2000)) {
+        return NextResponse.json(
+          { error: 'Bad Request: Invalid comment' },
+          { status: 400, headers: getCorsHeaders(request) }
+        );
+      }
+
+      sanitizedRecords.push({
+        user_id: item.user_id,
+        date: item.date,
+        leave_type: item.leave_type,
+        adjustment: Boolean(item.adjustment),
+        adjusted_hour: typeof item.adjusted_hour === 'string' ? item.adjusted_hour : null,
+        sign_in_time: typeof item.sign_in_time === 'string' ? item.sign_in_time : null,
+        sign_out_time: typeof item.sign_out_time === 'string' ? item.sign_out_time : null,
+        leave_hour: typeof item.leave_hour === 'string' ? item.leave_hour : null,
+        reserve_holiday: typeof item.reserve_holiday === 'string' ? item.reserve_holiday : null,
+        adjust_short_leave: Boolean(item.adjust_short_leave),
+        comment: typeof item.comment === 'string' ? item.comment : null,
+        bulk_id: typeof item.bulk_id === 'string' && uuidRegex.test(item.bulk_id) ? item.bulk_id : null,
+        // Server-enforced fields — NOT user-controllable:
+        status: isAdmin ? 'approved' : 'approved_by_supervisor',
+        reserve_adjustment_status: 'none',
+        admin_edit_status: 'none',
+        is_edited: false,
+      });
+    }
 
     // 4. Insert as the authenticated caller. RLS and the write-validation
     // trigger enforce every target row; a bad row rolls back the full batch.
@@ -134,10 +160,11 @@ export async function POST(request: NextRequest) {
       .select(CHUTI_COLUMNS);
 
     if (insertError) {
-      console.error('Database insert error:', insertError);
+      console.error('[AddLeave Route] Database insert error:', insertError);
+      const isClientRejection = insertError.code === '42501' || insertError.code === 'P0001' || insertError.code?.startsWith('23');
       return NextResponse.json(
-        { error: insertError.message || 'Failed to insert leave records' },
-        { status: 500, headers: getCorsHeaders(request) }
+        { error: isClientRejection ? insertError.message : 'Failed to insert leave records' },
+        { status: isClientRejection ? 400 : 500, headers: getCorsHeaders(request) }
       );
     }
 
@@ -146,10 +173,10 @@ export async function POST(request: NextRequest) {
       { status: 200, headers: getCorsHeaders(request) }
     );
 
-  } catch (err: any) {
-    console.error('API Error:', err);
+  } catch (err: unknown) {
+    console.error('[AddLeave Route] Unexpected API error:', err);
     return NextResponse.json(
-      { error: err.message || 'Internal Server Error' },
+      { error: 'Internal Server Error' },
       { status: 500, headers: getCorsHeaders(request) }
     );
   }

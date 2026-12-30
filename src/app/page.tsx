@@ -18,7 +18,9 @@ import {
   RefreshCw,
 } from "lucide-react";
 import SmartDownloadButton from "@/components/common/SmartDownloadButton";
-import { isNativeApp } from "@/utils/envHelper";
+import { isMobileApp, isNativeApp } from "@/utils/envHelper";
+import { formatWorkingHours } from "@/utils/leaveCalculations";
+import { clearEntityDrawerCache } from "@/services/entityDrawerService";
 import LoginPage from "@/app/login/page";
 import { UnifiedSidebar } from "@/components/common/UnifiedSidebar";
 import { WorkspaceSubNav } from "@/components/common/WorkspaceSubNav";
@@ -178,42 +180,43 @@ export default function AppPortal() {
       return;
     }
 
+    fetchingRef.current = userId;
     addLog(`loadUserProfile started for ${userId}`);
 
-    await prepareOfflineCachesForUser(userId);
-
-    // Try loading from localStorage cache first (Stale-While-Revalidate pattern)
-    const cacheKey = `cached_profile_${userId}`;
     let cachedProfile: Profile | null = null;
     try {
-      const cachedStr = localStorage.getItem(cacheKey);
-      if (cachedStr) {
-        cachedProfile = JSON.parse(cachedStr);
-        addLog(`Restoring profile from localStorage cache...`);
+      await prepareOfflineCachesForUser(userId);
+
+      // Try loading from localStorage cache first (Stale-While-Revalidate pattern)
+      const cacheKey = `cached_profile_${userId}`;
+      try {
+        const cachedStr = localStorage.getItem(cacheKey);
+        if (cachedStr) {
+          cachedProfile = JSON.parse(cachedStr);
+          addLog(`Restoring profile from localStorage cache...`);
+        }
+      } catch (e) {
+        addLog(`Failed to parse cached profile: ${e}`);
       }
-    } catch (e) {
-      addLog(`Failed to parse cached profile: ${e}`);
-    }
 
-    // Apply cache immediately if found to hide loading spinner instantly
-    if (cachedProfile) {
-      setProfile(cachedProfile);
-      addLog(`[SWR] Restored cache. Hiding spinner.`);
-      setErrorMsg(null);
-      setLoading(false);
-    }
+      // Apply cache immediately if found to hide loading spinner instantly
+      if (cachedProfile) {
+        setProfile(cachedProfile);
+        addLog(`[SWR] Restored cache. Hiding spinner.`);
+        setErrorMsg(null);
+        setLoading(false);
+      }
 
-    // Fetch fresh profile in the background
-    fetchingRef.current = userId;
-    try {
+      // Fetch fresh profile in the background
       let result: Awaited<ReturnType<typeof fetchOwnProfileRow>> | null = null;
       let finalFetchError: unknown = null;
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        let timeoutId: ReturnType<typeof setTimeout> | null = null;
         try {
           const fetchPromise = fetchOwnProfileRow(userId);
-          const timeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Database query timed out")), 5000),
-          );
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(() => reject(new Error("Database query timed out")), 5000);
+          });
           addLog("Background query to profiles table started...");
           result = await Promise.race([fetchPromise, timeoutPromise]);
           break;
@@ -223,6 +226,8 @@ export default function AppPortal() {
             addLog("Retrying profile load (attempt 1)...");
             await new Promise((resolve) => setTimeout(resolve, 500));
           }
+        } finally {
+          if (timeoutId !== null) clearTimeout(timeoutId);
         }
       }
       if (!result) throw finalFetchError || new Error("Profile query failed");
@@ -368,9 +373,7 @@ export default function AppPortal() {
         addLog(
           `onAuthStateChange transient event ${event} without session, skipping unmount`,
         );
-        if (loading) {
-          setLoading(false);
-        }
+        setLoading(false);
       }
     });
 
@@ -382,20 +385,25 @@ export default function AppPortal() {
 
   const handleLogout = async () => {
     setLoading(true);
-    // Clean up user-specific cached data to prevent stale state on next login
-    const currentUserId = sessionUserRef.current?.id;
-    if (currentUserId) {
-      localStorage.removeItem(`cached_profile_${currentUserId}`);
-      localStorage.removeItem(`session_start_time_${currentUserId}`);
-      localStorage.removeItem(`last_active_time_${currentUserId}`);
-      localStorage.removeItem(`last_access_time_${currentUserId}`);
+    try {
+      // Clean up user-specific cached data to prevent stale state on next login
+      const currentUserId = sessionUserRef.current?.id;
+      if (currentUserId) {
+        localStorage.removeItem(`cached_profile_${currentUserId}`);
+        localStorage.removeItem(`session_start_time_${currentUserId}`);
+        localStorage.removeItem(`last_active_time_${currentUserId}`);
+        localStorage.removeItem(`last_access_time_${currentUserId}`);
+      }
+      localStorage.removeItem('qc_session_id');
+      clearEntityDrawerCache();
+      await clearOwnedOfflineCaches();
+      // Local scope: log out this device only. The previous global default
+      // revoked ALL of the user's refresh tokens, logging out every other
+      // device (Web/Desktop/Android) at once.
+      await supabase.auth.signOut({ scope: "local" });
+    } finally {
+      setLoading(false);
     }
-    localStorage.removeItem('qc_session_id');
-    await clearOwnedOfflineCaches();
-    // Local scope: log out this device only. The previous global default
-    // revoked ALL of the user's refresh tokens, logging out every other
-    // device (Web/Desktop/Android) at once.
-    await supabase.auth.signOut({ scope: "local" });
   };
 
   if (!mounted) {
@@ -515,6 +523,21 @@ function AppPortalInner({
   // for users who never close the app (Desktop/Android/pinned tabs).
   useActivityTracker(sessionUserId);
   
+  const [initialUserMgmtRedirect] = useState(() => {
+    if (typeof window !== "undefined") {
+      if (_cachedInitialState?.initialTab === "user_management") return true;
+      if (_cachedInitialState?.initialTab && canAccessModule(profile, null, _cachedInitialState.initialTab === "analytics" ? "leaderboard" : _cachedInitialState.initialTab)) {
+        return false;
+      }
+    }
+    return (
+      !canAccessModule(profile, null, "leave") &&
+      !canAccessModule(profile, null, "quotes") &&
+      !canAccessModule(profile, null, "todo") &&
+      canAccessModule(profile, null, "user_management")
+    );
+  });
+
   const [activeTab, setActiveTab] = useState<
     | "chuti"
     | "quotes"
@@ -533,8 +556,6 @@ function AppPortalInner({
       if (cached === "analytics") cached = "leaderboard";
       if (cached === "user_management") {
         cached = "profile_settings";
-        localStorage.setItem("settings_active_subtab", "user_management");
-        localStorage.setItem("last_active_dashboard", "profile_settings");
       }
       if (cached && canAccessModule(profile, null, cached)) return cached as any;
     }
@@ -542,15 +563,18 @@ function AppPortalInner({
     if (canAccessModule(profile, null, "quotes")) return "quotes";
     if (canAccessModule(profile, null, "todo")) return "todo";
     if (canAccessModule(profile, null, "user_management")) {
-      if (typeof window !== "undefined") {
-        localStorage.setItem("settings_active_subtab", "user_management");
-        localStorage.setItem("last_active_dashboard", "profile_settings");
-      }
       return "profile_settings";
     }
     if (canAccessModule(profile, null, "kpi")) return "kpi";
     return "profile_settings";
   });
+
+  useEffect(() => {
+    if (initialUserMgmtRedirect) {
+      localStorage.setItem("settings_active_subtab", "user_management");
+      localStorage.setItem("last_active_dashboard", "profile_settings");
+    }
+  }, [initialUserMgmtRedirect]);
 
   const hasLeaveWorkspace = canAccessModule(profile, null, "leave");
   const hasQuotesWorkspace = canAccessModule(profile, null, "quotes");
@@ -732,7 +756,7 @@ function AppPortalInner({
     return "add_leave";
   });
 
-  const handleQuotesTabChange = (
+  const handleQuotesTabChange = useCallback((
     tab:
       | "entry"
       | "monthly"
@@ -762,7 +786,7 @@ function AppPortalInner({
         const saved = localStorage.getItem("last_active_reports_subtab");
         if (saved && canAccessModule(profile, null, saved)) {
           targetTab = saved as typeof activeTab;
-        } else if (profile?.role === "admin" && canAccessModule(profile, null, "all_report")) {
+        } else if (isAdminRole(profile) && canAccessModule(profile, null, "all_report")) {
           targetTab = "all_report";
         } else if (canAccessModule(profile, null, "leaderboard")) {
           targetTab = "leaderboard";
@@ -775,7 +799,7 @@ function AppPortalInner({
         }
       }
       if (!targetTab || !canAccessModule(profile, null, targetTab)) {
-        if (profile?.role === "admin" && canAccessModule(profile, null, "all_report")) {
+        if (isAdminRole(profile) && canAccessModule(profile, null, "all_report")) {
           targetTab = "all_report";
         } else if (canAccessModule(profile, null, "leaderboard")) {
           targetTab = "leaderboard";
@@ -794,7 +818,7 @@ function AppPortalInner({
       if (targetTab === "leaderboard" || targetTab === "kpi" || targetTab === "my_report" || targetTab === "all_report") {
         localStorage.setItem("last_active_reports_subtab", targetTab);
       }
-      saveNavigationContext(sessionUser?.id, {
+      saveNavigationContext(sessionUserId, {
         mainTab: targetTab,
       });
     } else {
@@ -814,14 +838,14 @@ function AppPortalInner({
       localStorage.setItem("last_active_dashboard", "quotes");
       setActiveQuotesTab(targetQuotesTab as any);
       localStorage.setItem("quotes_sales_active_tab", targetQuotesTab);
-      saveNavigationContext(sessionUser?.id, {
+      saveNavigationContext(sessionUserId, {
         mainTab: "quotes",
         subtab: targetQuotesTab,
       });
     }
-  };
+  }, [profile, sessionUserId]);
 
-  const handleChutiTabChange = (
+  const handleChutiTabChange = useCallback((
     tab: string,
   ) => {
     const validTabs = ["add_leave", "leave_history", "settlement", "leave_settings", "team_leaves"];
@@ -830,11 +854,11 @@ function AppPortalInner({
     const resolvedTab = validTabs.includes(tab) ? (tab as any) : fallbackTab;
     setActiveChutiTab(resolvedTab);
     sessionStorage.setItem("adminActiveTab", resolvedTab);
-    saveNavigationContext(sessionUser?.id, {
+    saveNavigationContext(sessionUserId, {
       mainTab: "chuti",
       subtab: resolvedTab,
     });
-  };
+  }, [profile, sessionUserId]);
 
   const handleGlobalNavigate = useCallback((targetTab: string, targetSubtab?: string) => {
     if (targetTab === "quotes") {
@@ -919,43 +943,58 @@ function AppPortalInner({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isExitModalOpen, setIsExitModalOpen] = useState(false);
 
+  const isMobileDrawerOpenRef = useRef(isMobileDrawerOpen);
+  useEffect(() => {
+    isMobileDrawerOpenRef.current = isMobileDrawerOpen;
+  }, [isMobileDrawerOpen]);
+
+  const pullStartYRef = useRef(0);
+  const isPullingRef = useRef(false);
+  const pullDistanceRef = useRef(0);
+  const isRefreshingRef = useRef(false);
+  const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Swipe to Refresh gesture for native app
   useEffect(() => {
     if (!isNativeApp()) return;
 
-    let startY = 0;
-    let isPulling = false;
-
     const handleTouchStart = (e: TouchEvent) => {
-      if (window.scrollY === 0 && !isRefreshing) {
-        startY = e.touches[0].pageY;
-        isPulling = true;
+      if (window.scrollY === 0 && !isRefreshingRef.current && e.touches.length > 0) {
+        pullStartYRef.current = e.touches[0].pageY;
+        isPullingRef.current = true;
       }
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (!isPulling) return;
+      if (!isPullingRef.current || e.touches.length === 0) return;
       const currentY = e.touches[0].pageY;
-      const diff = currentY - startY;
+      const diff = currentY - pullStartYRef.current;
 
       if (diff > 0) {
         // Apply resistance
         const dist = Math.min(100, diff * 0.4);
+        pullDistanceRef.current = dist;
         setPullDistance(dist);
+      } else if (pullDistanceRef.current !== 0) {
+        pullDistanceRef.current = 0;
+        setPullDistance(0);
       }
     };
 
     const handleTouchEnd = () => {
-      if (!isPulling) return;
-      isPulling = false;
+      if (!isPullingRef.current) return;
+      isPullingRef.current = false;
 
-      if (pullDistance >= 60) {
+      if (pullDistanceRef.current >= 60) {
+        isRefreshingRef.current = true;
         setIsRefreshing(true);
+        pullDistanceRef.current = 50;
         setPullDistance(50);
-        setTimeout(() => {
+        refreshTimeoutRef.current = setTimeout(() => {
           window.location.reload();
         }, 300);
       } else {
+        pullDistanceRef.current = 0;
         setPullDistance(0);
       }
     };
@@ -968,36 +1007,42 @@ function AppPortalInner({
       window.removeEventListener("touchstart", handleTouchStart);
       window.removeEventListener("touchmove", handleTouchMove);
       window.removeEventListener("touchend", handleTouchEnd);
+      if (refreshTimeoutRef.current) {
+        clearTimeout(refreshTimeoutRef.current);
+        refreshTimeoutRef.current = null;
+      }
     };
-  }, [pullDistance, isRefreshing]);
+  }, []);
 
-  // Capacitor Back Button exit app confirmation dialog
+  // Capacitor Back Button exit app confirmation dialog (Android/iOS only)
   useEffect(() => {
-    if (!isNativeApp()) return;
+    if (!isMobileApp()) return;
 
     let active = true;
     let removeBackListener: (() => Promise<void>) | null = null;
 
-    import("@capacitor/app").then(async ({ App }) => {
-      const listener = await App.addListener("backButton", () => {
-        if (isMobileDrawerOpen) {
-          setIsMobileDrawerOpen(false);
+    import("@capacitor/app")
+      .then(async ({ App }) => {
+        const listener = await App.addListener("backButton", () => {
+          if (isMobileDrawerOpenRef.current) {
+            setIsMobileDrawerOpen(false);
+          } else {
+            setIsExitModalOpen(true);
+          }
+        });
+        if (!active) {
+          await listener.remove();
         } else {
-          setIsExitModalOpen(true);
+          removeBackListener = () => listener.remove();
         }
-      });
-      if (!active) {
-        await listener.remove();
-      } else {
-        removeBackListener = () => listener.remove();
-      }
-    });
+      })
+      .catch(() => {});
 
     return () => {
       active = false;
       void removeBackListener?.();
     };
-  }, [isMobileDrawerOpen]);
+  }, []);
 
   const handleExitApp = async () => {
     try {
@@ -1012,17 +1057,6 @@ function AppPortalInner({
   useEffect(() => {
     setIsNative(isNativeApp());
   }, []);
-
-  const formatWorkingHours = (hours: number | string) => {
-    const h = parseFloat(String(hours));
-    if (isNaN(h)) return "9 hours 30 mins";
-    const wholeHours = Math.floor(h);
-    const fraction = h - wholeHours;
-    if (fraction === 0.5) {
-      return `${wholeHours} hours 30 mins`;
-    }
-    return `${wholeHours} hours`;
-  };
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -1149,7 +1183,7 @@ function AppPortalInner({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [activeTab, activeChutiTab]);
+  }, [activeTab, activeChutiTab, handleChutiTabChange]);
 
   useEffect(() => {
     if (
@@ -1215,21 +1249,21 @@ function AppPortalInner({
       }
       emit('theme-change', { theme: theme as 'dark' | 'light' });
 
-      if (isNativeApp()) {
-        try {
-          StatusBar.setOverlaysWebView({ overlay: false });
+      if (isMobileApp()) {
+        Promise.all([
+          StatusBar.setOverlaysWebView({ overlay: false }),
           StatusBar.setBackgroundColor({
             color: theme === "dark" ? "#0f172a" : "#ffffff",
-          });
+          }),
           StatusBar.setStyle({
             style: theme === "dark" ? Style.Dark : Style.Light,
-          });
-        } catch (e) {
+          }),
+        ]).catch((e) => {
           console.error("Capacitor StatusBar dynamic theme sync failed:", e);
-        }
+        });
       }
     }
-  }, [theme]);
+  }, [theme, emit]);
 
   const handleSidebarToggle = () => {
     setIsSidebarCollapsed((prev) => {
@@ -1278,16 +1312,16 @@ function AppPortalInner({
       }
     } else if (targetWorkspace === "todo" && !canAccessModule(profile, null, "todo")) {
       targetWorkspace = resolveFallbackTab();
-    } else if (
-      targetWorkspace === "leaderboard" ||
-      targetWorkspace === "my_report" ||
-      targetWorkspace === "all_report"
-    ) {
-      if (!hasQuotesWorkspace || !canAccessModule(profile, null, targetWorkspace)) {
+    } else if (targetWorkspace === "my_report") {
+      if (!hasQuotesWorkspace || !canAccessModule(profile, null, "my_report")) {
+        targetWorkspace = canAccessModule(profile, null, "kpi") ? "kpi" : resolveFallbackTab();
+      }
+    } else if (targetWorkspace === "leaderboard" || targetWorkspace === "all_report") {
+      if (!canAccessModule(profile, null, targetWorkspace)) {
         targetWorkspace = canAccessModule(profile, null, "kpi") ? "kpi" : resolveFallbackTab();
       }
     } else if (targetWorkspace === "reports") {
-      if (!hasQuotesWorkspace) {
+      if (!canAccessModule(profile, null, "leaderboard") && !canAccessModule(profile, null, "all_report")) {
         targetWorkspace = canAccessModule(profile, null, "kpi") ? "kpi" : resolveFallbackTab();
       }
     } else if (
@@ -1334,8 +1368,9 @@ function AppPortalInner({
     }
   }, [sessionUser?.id, setProfile]);
 
+  const canAccessLeaderboard = !profile || canAccessModule(profile, null, "leaderboard");
   const fetchAndCacheGlobalRankings = useCallback(async () => {
-    if (profile && !canAccessModule(profile, null, "leaderboard")) return;
+    if (!canAccessLeaderboard) return;
     try {
       const todayStr = getBusinessTodayDateKey();
       const timeZone = BUSINESS_TIMEZONE;
@@ -1361,7 +1396,7 @@ function AppPortalInner({
     } catch (err) {
       console.error('Error fetching global rankings for navbar:', err);
     }
-  }, []);
+  }, [canAccessLeaderboard]);
 
   // Throttle rank-cache RPC calls — realtime records/profiles events can burst,
   // and each unthrottled event previously fired a full get_leaderboard_data RPC
@@ -1731,8 +1766,8 @@ function AppPortalInner({
       </div>
 
       {/* Main container with Sidebar and Section */}
-      <main className="w-full z-10 flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
-        <div className="shrink-0 hidden md:block h-full overflow-y-auto z-20 w-auto opacity-100">
+      <main className="w-full z-10 flex-1 flex flex-col md:flex-row overflow-hidden min-h-0 print:block print:overflow-visible print:h-auto">
+        <div className="shrink-0 hidden md:block h-full overflow-y-auto z-20 w-auto opacity-100 print:hidden">
           <UnifiedSidebar
             activeSection={sidebarActiveSection}
             profile={profile}
@@ -1745,7 +1780,7 @@ function AppPortalInner({
           />
         </div>
 
-        <section className="flex-1 min-w-0 w-full bg-theme-card-bg/20 backdrop-blur-xs p-4 sm:p-6 md:p-8 h-full overflow-y-auto custom-scrollbar rounded-none border-none">
+        <section className="flex-1 min-w-0 w-full bg-theme-card-bg/20 backdrop-blur-xs p-4 sm:p-6 md:p-8 h-full overflow-y-auto custom-scrollbar rounded-none border-none print:h-auto print:overflow-visible print:p-0 print:bg-transparent">
           <WorkspaceSubNav
             activeTab={activeTab}
             activeChutiTab={activeChutiTab}
@@ -1816,7 +1851,7 @@ function AppPortalInner({
             }
           >
             {/* QuotesDashboard: always mounted to prevent duplicate query fetches on tab switches */}
-            {hasQuotesWorkspace && hasMountedQuotes && <div
+            {(hasQuotesWorkspace || canAccessModule(profile, null, "leaderboard") || canAccessModule(profile, null, "all_report")) && hasMountedQuotes && <div
               className={
                 activeTab !== "quotes" &&
                 activeTab !== "leaderboard" &&
@@ -1881,6 +1916,9 @@ function AppPortalInner({
                 setProfile={setProfile}
                 sessionUser={sessionUser}
                 topPerformerBadges={topPerformerBadges}
+                theme={theme}
+                onThemeToggle={handleThemeToggle}
+                onLogout={handleLogout}
                 onBack={() => {
                   setActiveTab(previousTab as any);
                   localStorage.setItem("last_active_dashboard", previousTab);

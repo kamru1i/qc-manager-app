@@ -36,21 +36,28 @@ self.addEventListener('activate', (event) => {
 
 // Fetch Event - Network first, fall back to cache
 self.addEventListener('fetch', (event) => {
-  // Only handle HTTP/HTTPS, skip extension schemes like chrome-extension
-  if (!event.request.url.startsWith('http')) return;
+  const url = new URL(event.request.url);
 
-  // Skip supabase api calls, we handle them via offlineSync.ts and IndexedDB
-  if (event.request.url.includes('supabase.co')) return;
+  // Only handle HTTP/HTTPS, skip extension schemes like chrome-extension
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  // Skip Supabase API calls and local Next.js /api/ endpoints
+  if (url.hostname.includes('supabase.co') || (url.origin === self.location.origin && url.pathname.startsWith('/api/'))) {
+    return;
+  }
+
+  // Only intercept GET requests; let mutations pass directly to the network
+  if (event.request.method !== 'GET') return;
 
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Clone response and save to cache if successful (GET requests only)
-        if (event.request.method === 'GET' && response.status === 200 && (response.type === 'basic' || response.type === 'cors')) {
+        // Cache successful same-origin responses only (avoid stale external API responses)
+        if (response.status === 200 && response.type === 'basic') {
           const responseToCache = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseToCache);
-          });
+          }).catch(() => {});
         }
         return response;
       })
@@ -60,13 +67,21 @@ self.addEventListener('fetch', (event) => {
           if (cachedResponse) {
             return cachedResponse;
           }
-          // If offline and accessing page, fall back to root / index
+          // If offline and accessing a page, fall back to cached root shell
           if (event.request.mode === 'navigate') {
-            return caches.match('/');
+            return caches.match('/').then(
+              (rootResponse) =>
+                rootResponse ||
+                new Response('Offline - please check your internet connection.', {
+                  status: 503,
+                  statusText: 'Service Unavailable',
+                  headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+                })
+            );
           }
           return new Response('Network error occurred', {
-            status: 480,
-            statusText: 'Network Unavailable',
+            status: 503,
+            statusText: 'Service Unavailable',
           });
         });
       })

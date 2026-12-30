@@ -118,10 +118,14 @@ export const todosService = {
    * Update an existing todo item
    */
   async updateTodo(id: string, updates: Partial<TodoItem>) {
+    const sanitizedUpdates: Partial<TodoItem> = { ...updates };
+    if (sanitizedUpdates.status !== undefined && !isValidTodoStatus(sanitizedUpdates.status)) {
+      delete sanitizedUpdates.status;
+    }
     const { data, error } = await supabase
       .from('todos')
       .update({
-        ...updates,
+        ...sanitizedUpdates,
         last_activity_at: new Date().toISOString(),
       } as any)
       .eq('id', id)
@@ -135,6 +139,7 @@ export const todosService = {
    */
   async deleteTodo(id: string | string[]) {
     if (Array.isArray(id)) {
+      if (id.length === 0) return { data: [], error: null };
       const { data, error } = await supabase.from('todos').delete().in('id', id);
       return { data, error };
     } else {

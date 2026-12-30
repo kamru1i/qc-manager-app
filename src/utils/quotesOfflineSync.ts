@@ -137,11 +137,22 @@ export const syncOfflineData = async (onSyncSuccess?: (syncedCount: number) => v
 
       if (record.action === 'delete' && record.id) {
         // Conflict Check: Check if record exists on server before deleting
-        const { data: serverRecord } = await supabase
+        const { data: serverRecord, error: fetchError } = await supabase
           .from('records')
           .select('id')
           .eq('id', record.id)
           .maybeSingle();
+
+        if (fetchError) {
+          const retries = (record._retryCount || 0) + 1;
+          if (retries >= MAX_SYNC_RETRIES && record.localId) {
+            logDeadLetter('QuotesOfflineSync', 'delete-check', { ...record, _retryCount: retries }, fetchError);
+            await deleteOfflineRecord(record.localId);
+          } else if (record.localId) {
+            await manager.idb.putItem(STORE_NAME, { ...record, _retryCount: retries });
+          }
+          continue;
+        }
 
         if (!serverRecord) {
           // Already deleted on server
@@ -168,11 +179,22 @@ export const syncOfflineData = async (onSyncSuccess?: (syncedCount: number) => v
 
       } else if (record.action === 'update' && record.id && record.data) {
         // Conflict detection: check if server record has been modified or deleted
-        const { data: serverRecord } = await supabase
+        const { data: serverRecord, error: fetchError } = await supabase
           .from('records')
           .select('id')
           .eq('id', record.id)
           .maybeSingle();
+
+        if (fetchError) {
+          const retries = (record._retryCount || 0) + 1;
+          if (retries >= MAX_SYNC_RETRIES && record.localId) {
+            logDeadLetter('QuotesOfflineSync', 'update-check', { ...record, _retryCount: retries }, fetchError);
+            await deleteOfflineRecord(record.localId);
+          } else if (record.localId) {
+            await manager.idb.putItem(STORE_NAME, { ...record, _retryCount: retries });
+          }
+          continue;
+        }
 
         if (!serverRecord) {
           // Record deleted on server while user was offline

@@ -761,11 +761,15 @@ export function useGlobalNotifications(
       const delegatedFromSupervisorIds = profilesList.filter(p => p.delegated_supervisor_id === profile.id).map(p => p.id);
 
       const myTeamPendingCount = supervisorPendingRecords.filter(r => {
-        // Only count if this supervisor is assigned to the user, or if someone who delegated to them is assigned
-        const userSupervisorIds = r.profiles?.supervisor_ids || [];
-        const isSupervised = userSupervisorIds.includes(profile.id) ||
+        // Count if this supervisor is assigned, delegated specifically for leave, or via full supervisor delegation
+        const targetProfile = profilesList.find(p => p.id === r.user_id);
+        const isDelegatedLeaveSupervisor = targetProfile?.delegated_leave_supervisor_id === profile.id;
+        const userSupervisorIds = targetProfile?.supervisor_ids || r.profiles?.supervisor_ids || [];
+        const isSupervised = isDelegatedLeaveSupervisor ||
+                             userSupervisorIds.includes(profile.id) ||
                              userSupervisorIds.some((id: string) => delegatedFromSupervisorIds.includes(id));
         if (!isSupervised) return false;
+        if (isDelegatedLeaveSupervisor) return true;
 
         const meta = r.admin_edit_request && typeof r.admin_edit_request === 'object'
           ? (r.admin_edit_request as { supervisor_ids?: string[] })
@@ -836,10 +840,13 @@ export function useGlobalNotifications(
     try {
       const { error } = await supabase
         .from('dismissed_notifications')
-        .insert({
-          user_id: sessionUser.id,
-          notification_id: id
-        });
+        .upsert(
+          {
+            user_id: sessionUser.id,
+            notification_id: id,
+          },
+          { onConflict: 'user_id,notification_id', ignoreDuplicates: true }
+        );
       if (error && error.code !== '23505') { // Ignore unique constraint violation
         throw error;
       }
@@ -902,14 +909,15 @@ export function useGlobalNotifications(
 
     // 2. DB persistence (dismissed_notifications table)
     try {
-      const inserts = notificationsList.map((n) => ({
+      const uniqueIds = Array.from(new Set(notificationsList.map((n) => n.id)));
+      const inserts = uniqueIds.map((notifId) => ({
         user_id: sessionUser.id,
-        notification_id: n.id
+        notification_id: notifId
       }));
 
       const { error } = await supabase
         .from('dismissed_notifications')
-        .insert(inserts);
+        .upsert(inserts, { onConflict: 'user_id,notification_id', ignoreDuplicates: true });
 
       if (error) throw error;
     } catch (e) {

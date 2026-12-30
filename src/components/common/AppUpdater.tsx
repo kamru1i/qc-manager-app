@@ -30,8 +30,15 @@ export default function AppUpdater() {
   const [isNativeApp, setIsNativeApp] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const isCheckingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const dismissedRef = useRef(false);
 
   useEffect(() => {
+    dismissedRef.current = dismissed;
+  }, [dismissed]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
     const isTauri =
       typeof window !== "undefined" &&
       ((window as any).__TAURI_INTERNALS__ !== undefined ||
@@ -47,17 +54,23 @@ export default function AppUpdater() {
     // BROWSER / WEB / LOCALHOST FIX:
     // Do not run binary auto-updater popups inside standard web browsers or localhost.
     if (!isTauri && !isCapacitorNative) {
-      return;
+      return () => {
+        isMountedRef.current = false;
+      };
     }
 
     setIsNativeApp(true);
 
     // --- 1. TAURI DESKTOP AUTO-UPDATER (macOS & Windows) ---
     if (isTauri) {
-      if (process.env.NODE_ENV === "development" && !(window as any).__TAURI_INTERNALS__) return;
+      if (process.env.NODE_ENV === "development" && !(window as any).__TAURI_INTERNALS__) {
+        return () => {
+          isMountedRef.current = false;
+        };
+      }
 
       const checkForUpdates = async () => {
-        if (isCheckingRef.current) return;
+        if (isCheckingRef.current || !isMountedRef.current) return;
         isCheckingRef.current = true;
 
         try {
@@ -70,6 +83,8 @@ export default function AppUpdater() {
             },
           });
 
+          if (!isMountedRef.current) return;
+
           if (update && update.available) {
             setNewVersion(update.version);
             setUpdateAvailable(true);
@@ -80,44 +95,61 @@ export default function AppUpdater() {
             let downloaded = 0;
             let contentLength = 0;
 
-            await update.downloadAndInstall((event) => {
-              switch (event.event) {
-                case "Started":
-                  contentLength = event.data.contentLength ?? 0;
-                  downloaded = 0;
-                  setDownloadProgress(0);
-                  break;
-                case "Progress":
-                  downloaded += event.data.chunkLength;
-                  if (contentLength > 0) {
-                    const pct = Math.min(
-                      99,
-                      Math.round((downloaded / contentLength) * 100)
-                    );
-                    setDownloadProgress(pct);
-                  } else {
-                    setDownloadProgress(50);
-                  }
-                  break;
-                case "Finished":
-                  setDownloadProgress(100);
-                  break;
+            try {
+              await update.downloadAndInstall((event) => {
+                if (!isMountedRef.current) return;
+                switch (event.event) {
+                  case "Started":
+                    contentLength = event.data.contentLength ?? 0;
+                    downloaded = 0;
+                    setDownloadProgress(0);
+                    break;
+                  case "Progress":
+                    downloaded += event.data.chunkLength;
+                    if (contentLength > 0) {
+                      const pct = Math.min(
+                        99,
+                        Math.round((downloaded / contentLength) * 100)
+                      );
+                      setDownloadProgress(pct);
+                    } else {
+                      setDownloadProgress(50);
+                    }
+                    break;
+                  case "Finished":
+                    setDownloadProgress(100);
+                    break;
+                }
+              });
+            } catch (dlErr) {
+              if (isMountedRef.current) {
+                setError("Failed to download update. Please try again later.");
               }
-            });
+              throw dlErr;
+            }
 
+            if (!isMountedRef.current) return;
             setDownloading(false);
             setReadyToRestart(true);
 
-            try {
-              const { relaunch } = await import("@tauri-apps/plugin-process");
-              await relaunch();
-            } catch (relaunchErr) {
-              console.error("[AppUpdater] Auto relaunch failed:", relaunchErr);
+            // Avoid force-restarting if the user dismissed the update prompt while working
+            if (!dismissedRef.current) {
+              try {
+                const { relaunch } = await import("@tauri-apps/plugin-process");
+                await relaunch();
+              } catch (relaunchErr) {
+                console.error("[AppUpdater] Auto relaunch failed:", relaunchErr);
+                if (isMountedRef.current) {
+                  setError("Update installed. Please click Restart Now to apply it.");
+                }
+              }
             }
           }
         } catch (err: any) {
           console.warn("[AppUpdater] Tauri update check failed:", err);
-          setDownloading(false);
+          if (isMountedRef.current) {
+            setDownloading(false);
+          }
         } finally {
           isCheckingRef.current = false;
         }
@@ -127,6 +159,7 @@ export default function AppUpdater() {
       const intervalTimer = setInterval(() => checkForUpdates(), 15 * 60 * 1000);
 
       return () => {
+        isMountedRef.current = false;
         clearTimeout(initialTimer);
         clearInterval(intervalTimer);
       };
@@ -135,7 +168,7 @@ export default function AppUpdater() {
     // --- 2. CAPACITOR MOBILE AUTO-UPDATER (Android & Mobile) ---
     if (isCapacitorNative) {
       const checkMobileUpdates = async () => {
-        if (isCheckingRef.current) return;
+        if (isCheckingRef.current || !isMountedRef.current) return;
         isCheckingRef.current = true;
 
         try {
@@ -188,6 +221,8 @@ export default function AppUpdater() {
             }
           }
 
+          if (!isMountedRef.current) return;
+
           if (latestVer && isNewerVersion(latestVer, VERSION)) {
             apkTargetUrl = `https://github.com/${REPO}/releases/download/v${latestVer}/QC.Manager_${latestVer}.apk`;
             setNewVersion(latestVer);
@@ -205,11 +240,27 @@ export default function AppUpdater() {
       const intervalTimer = setInterval(() => checkMobileUpdates(), 15 * 60 * 1000);
 
       return () => {
+        isMountedRef.current = false;
         clearTimeout(initialTimer);
         clearInterval(intervalTimer);
       };
     }
+
+    return () => {
+      isMountedRef.current = false;
+    };
   }, []);
+
+  const handleDesktopRelaunch = async () => {
+    try {
+      setError(null);
+      const { relaunch } = await import("@tauri-apps/plugin-process");
+      await relaunch();
+    } catch (relaunchErr) {
+      console.error("[AppUpdater] Manual relaunch failed:", relaunchErr);
+      setError("Failed to restart automatically. Please close and reopen the app.");
+    }
+  };
 
   const handleMobileDownloadAndInstall = async () => {
     if (!newVersion || downloading) return;
@@ -225,6 +276,7 @@ export default function AppUpdater() {
       const { FileOpener } = await import("@capacitor-community/file-opener");
 
       progressListener = await Filesystem.addListener("progress", (progress) => {
+        if (!isMountedRef.current) return;
         if (progress.contentLength > 0) {
           const pct = Math.min(
             99,
@@ -242,6 +294,7 @@ export default function AppUpdater() {
         progress: true,
       });
 
+      if (!isMountedRef.current) return;
       setDownloadProgress(100);
       setReadyToRestart(true);
 
@@ -254,17 +307,23 @@ export default function AppUpdater() {
         filePath: nativeUri,
         contentType: "application/vnd.android.package-archive",
       });
-      setDownloading(false);
+      if (isMountedRef.current) {
+        setDownloading(false);
+      }
     } catch (dlErr: any) {
       console.warn("[AppUpdater] Native APK download/installer failed, falling back to browser:", dlErr);
-      setDownloading(false);
+      if (isMountedRef.current) {
+        setDownloading(false);
+      }
       // Fallback: Open direct download URL in browser/system application
       try {
         if (typeof window !== "undefined") {
           window.open(apkUrl, "_system");
         }
-      } catch (openErr) {
-        setError("Failed to open update installer.");
+      } catch {
+        if (isMountedRef.current) {
+          setError("Failed to open update installer.");
+        }
       }
     } finally {
       if (progressListener) {
@@ -276,7 +335,11 @@ export default function AppUpdater() {
   if (!isNativeApp || !updateAvailable || dismissed) return null;
 
   return (
-    <div className="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 sm:w-84 z-99999 bg-theme-card-bg/95 backdrop-blur-xl border border-theme-border-input rounded-2xl shadow-2xl p-4 flex flex-col gap-3 text-theme-text-primary font-sans animate-fade-in">
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 sm:w-84 z-99999 bg-theme-card-bg/95 backdrop-blur-xl border border-theme-border-input rounded-2xl shadow-2xl p-4 flex flex-col gap-3 text-theme-text-primary font-sans animate-fade-in"
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-blue-500/10 text-blue-400 rounded-xl shrink-0 border border-blue-500/20">
@@ -292,7 +355,7 @@ export default function AppUpdater() {
                 : readyToRestart
                 ? isMobile
                   ? `v${newVersion} downloaded! Launching installer...`
-                  : `v${newVersion} installed! Restarting application...`
+                  : `v${newVersion} installed! Ready to restart.`
                 : `Version v${newVersion} is ready to install.`}
             </p>
           </div>
@@ -302,10 +365,17 @@ export default function AppUpdater() {
           onClick={() => setDismissed(true)}
           className="text-theme-text-muted hover:text-theme-text-primary p-1 transition-colors cursor-pointer rounded-lg"
           title="Dismiss update notification"
+          aria-label="Dismiss update notification"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
+
+      {error && (
+        <p role="alert" className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5">
+          {error}
+        </p>
+      )}
 
       {downloading && (
         <div className="w-full bg-theme-border-input/80 h-2 rounded-full overflow-hidden p-0.5 border border-theme-border-active/50">
@@ -314,6 +384,16 @@ export default function AppUpdater() {
             style={{ width: `${downloadProgress}%` }}
           />
         </div>
+      )}
+
+      {!isMobile && readyToRestart && !downloading && (
+        <button
+          type="button"
+          onClick={handleDesktopRelaunch}
+          className="w-full py-2 bg-linear-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-blue-600/30 transition-all cursor-pointer flex items-center justify-center gap-2"
+        >
+          Restart Now (v{newVersion})
+        </button>
       )}
 
       {isMobile && !downloading && !readyToRestart && (

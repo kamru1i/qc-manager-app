@@ -29,7 +29,7 @@ export const MonthlyListSkeleton: React.FC<MonthlyListSkeletonProps> = ({
       </div>
 
       {/* Search Filters Row Card */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 w-full bg-slate-905/40 p-4 rounded-xl border border-slate-850">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 w-full bg-slate-900/40 p-4 rounded-xl border border-slate-850">
         <div className="space-y-1.5">
           <div className="h-3 w-12 bg-slate-800 rounded"></div>
           <div className="h-9 w-full bg-slate-900/30 border border-slate-800 rounded-lg"></div>

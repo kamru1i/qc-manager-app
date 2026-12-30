@@ -189,6 +189,26 @@ export const useSaveFileHelper = ({ showToast, userId }: UseSaveFileHelperOption
     }
   };
 
+  const blobToBase64 = (blob: Blob): Promise<string> =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(reader.error || new Error('Failed to read generated document'));
+      reader.onloadend = () => {
+        const base64String = typeof reader.result === 'string' ? reader.result : '';
+        const commaIdx = base64String.indexOf(',');
+        resolve(commaIdx >= 0 ? base64String.slice(commaIdx + 1) : base64String);
+      };
+      reader.readAsDataURL(blob);
+    });
+
+  const safeLocalStorageSet = (key: string, value: string) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch (storageErr) {
+      console.warn(`[useSaveFileHelper] Failed to persist ${key}:`, storageErr);
+    }
+  };
+
   const handleSaveAsWord = async (todayUserRecords: RecordItem[]): Promise<boolean> => {
     if (!selectedRecordIdForSave) {
       showToast("error", "Please select a record (circle checkbox) to generate the file name.");
@@ -252,15 +272,7 @@ export const useSaveFileHelper = ({ showToast, userId }: UseSaveFileHelperOption
         const { Share } = await import('@capacitor/share');
 
         // Convert Blob to Base64
-        const reader = new FileReader();
-        const base64Data = await new Promise<string>((resolve) => {
-          reader.onloadend = () => {
-            const base64String = reader.result as string;
-            const base64Clean = base64String.split(',')[1];
-            resolve(base64Clean);
-          };
-          reader.readAsDataURL(docxBlob);
-        });
+        const base64Data = await blobToBase64(docxBlob);
 
         // Write to native cache directory
         const writeResult = await Filesystem.writeFile({
@@ -353,19 +365,21 @@ export const useSaveFileHelper = ({ showToast, userId }: UseSaveFileHelperOption
 
       const updatedDocs = [newDoc, ...savedDocuments];
       setSavedDocuments(updatedDocs);
-      localStorage.setItem("quotes_sales_saved_documents", JSON.stringify(updatedDocs));
+      safeLocalStorageSet("quotes_sales_saved_documents", JSON.stringify(updatedDocs));
 
       const updatedRecordIds = [...savedRecordIds, record.id];
       setSavedRecordIds(updatedRecordIds);
-      localStorage.setItem("quotes_sales_saved_record_ids", JSON.stringify(updatedRecordIds));
+      safeLocalStorageSet("quotes_sales_saved_record_ids", JSON.stringify(updatedRecordIds));
 
       setSavedFilePath(savedPath);
       clearDraft(userId, 'quotation_save_file');
       return true;
     } catch (err) {
-      const errMsg = String(err);
-      if (errMsg !== "Save cancelled") {
-        showToast("error", `Failed to save file: ${errMsg}`);
+      const isCancelled =
+        (err instanceof Error && (err.message === "Save cancelled" || err.name === "AbortError")) ||
+        String(err) === "Save cancelled";
+      if (!isCancelled) {
+        showToast("error", `Failed to save file: ${err instanceof Error ? err.message : String(err)}`);
       }
       return false;
     }
@@ -394,15 +408,7 @@ export const useSaveFileHelper = ({ showToast, userId }: UseSaveFileHelperOption
         const { Filesystem, Directory } = await import('@capacitor/filesystem');
         const { Share } = await import('@capacitor/share');
 
-        const reader = new FileReader();
-        const base64Data = await new Promise<string>((resolve) => {
-          reader.onloadend = () => {
-            const base64String = reader.result as string;
-            const base64Clean = base64String.split(',')[1];
-            resolve(base64Clean);
-          };
-          reader.readAsDataURL(docxBlob);
-        });
+        const base64Data = await blobToBase64(docxBlob);
 
         const filename = savedFilePath.split("/").pop() || "document.docx";
 
@@ -474,11 +480,14 @@ export const useSaveFileHelper = ({ showToast, userId }: UseSaveFileHelperOption
         return doc;
       });
       setSavedDocuments(updatedDocs);
-      localStorage.setItem("quotes_sales_saved_documents", JSON.stringify(updatedDocs));
+      safeLocalStorageSet("quotes_sales_saved_documents", JSON.stringify(updatedDocs));
       clearDraft(userId, 'quotation_save_file');
       return true;
     } catch (err) {
-      showToast("error", `Failed to update file: ${err}`);
+      const isCancelled = err instanceof Error && err.name === "AbortError";
+      if (!isCancelled) {
+        showToast("error", `Failed to update file: ${err instanceof Error ? err.message : String(err)}`);
+      }
       return false;
     }
   };
@@ -508,11 +517,11 @@ export const useSaveFileHelper = ({ showToast, userId }: UseSaveFileHelperOption
   const handleDeleteDocument = (docId: string, recordId: string) => {
     const updatedDocs = savedDocuments.filter(d => d.id !== docId);
     setSavedDocuments(updatedDocs);
-    localStorage.setItem("quotes_sales_saved_documents", JSON.stringify(updatedDocs));
+    safeLocalStorageSet("quotes_sales_saved_documents", JSON.stringify(updatedDocs));
 
     const updatedRecordIds = savedRecordIds.filter(id => id !== recordId);
     setSavedRecordIds(updatedRecordIds);
-    localStorage.setItem("quotes_sales_saved_record_ids", JSON.stringify(updatedRecordIds));
+    safeLocalStorageSet("quotes_sales_saved_record_ids", JSON.stringify(updatedRecordIds));
 
     if (selectedRecordIdForSave === recordId) {
       setSavedFilePath(null);

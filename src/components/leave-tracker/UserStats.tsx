@@ -1080,7 +1080,7 @@ export const UserStats: React.FC<UserStatsProps> = ({
                           workingHours,
                           false,
                           halfYearlyStats.h1Remaining < 0
-                            ? "text-rose-455"
+                            ? "text-rose-400"
                             : "text-emerald-400",
                         )}
                       </div>
@@ -1144,7 +1144,7 @@ export const UserStats: React.FC<UserStatsProps> = ({
                             workingHours,
                             false,
                             halfYearlyStats.h1Remaining < 0
-                              ? "text-rose-455"
+                              ? "text-rose-400"
                               : "text-emerald-400",
                           )}
                         </div>
@@ -1206,7 +1206,7 @@ export const UserStats: React.FC<UserStatsProps> = ({
                             workingHours,
                             false,
                             halfYearlyStats.h2Remaining < 0
-                              ? "text-rose-455"
+                              ? "text-rose-400"
                               : "text-emerald-400",
                           )}
                         </div>
@@ -1270,8 +1270,8 @@ export const UserStats: React.FC<UserStatsProps> = ({
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                         editPrefHoliday.response === "reserve"
-                          ? "bg-teal-955/60 border border-teal-900 text-teal-400"
-                          : "bg-emerald-955/60 border border-emerald-900 text-emerald-400"
+                          ? "bg-teal-950/60 border border-teal-900 text-teal-400"
+                          : "bg-emerald-950/60 border border-emerald-900 text-emerald-400"
                       }`}
                     >
                       Current:{" "}
@@ -1294,7 +1294,7 @@ export const UserStats: React.FC<UserStatsProps> = ({
                       onClick={() => setSelectedPref("reserve")}
                       className={`flex items-start gap-3 p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
                         selectedPref === "reserve"
-                          ? "bg-teal-955/20 border-teal-500/80 shadow-[0_0_12px_rgba(20,184,166,0.15)]"
+                          ? "bg-teal-950/20 border-teal-500/80 shadow-[0_0_12px_rgba(20,184,166,0.15)]"
                           : "bg-theme-page-bg/20 border-theme-border-muted hover:bg-theme-border-muted/40 hover:border-theme-border-input"
                       }`}
                     >
@@ -1326,7 +1326,7 @@ export const UserStats: React.FC<UserStatsProps> = ({
                       onClick={() => setSelectedPref("paid")}
                       className={`flex items-start gap-3 p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
                         selectedPref === "paid"
-                          ? "bg-emerald-955/20 border-emerald-500/80 shadow-[0_0_12px_rgba(16,185,129,0.15)]"
+                          ? "bg-emerald-950/20 border-emerald-500/80 shadow-[0_0_12px_rgba(16,185,129,0.15)]"
                           : "bg-theme-page-bg/20 border-theme-border-muted hover:bg-theme-border-muted/40 hover:border-theme-border-input"
                       }`}
                     >
@@ -1387,7 +1387,7 @@ export const UserStats: React.FC<UserStatsProps> = ({
                   type="button"
                   disabled={updatingHolidayDate === editPrefHoliday.date}
                   onClick={handleSavePref}
-                  className="px-4 py-2 bg-linear-to-r from-teal-600 to-emerald-600 hover:from-teal-550 hover:to-emerald-550 text-white rounded-lg text-xs font-bold shadow-md shadow-teal-950/20 hover:shadow-teal-900/30 cursor-pointer transition-all flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-4 py-2 bg-linear-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white rounded-lg text-xs font-bold shadow-md shadow-teal-950/20 hover:shadow-teal-900/30 cursor-pointer transition-all flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {updatingHolidayDate === editPrefHoliday.date ? (
                     <>

@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { Profile } from '@/types';
 import { toast } from 'sonner';
+import { generateUUID } from './idbStoreFactory';
 
 const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -38,10 +39,10 @@ export async function registerAndCheckSession(
 ): Promise<boolean> {
   if (typeof window === 'undefined') return true;
 
-  // 1. Get or generate qc_session_id
+  // 1. Get or generate qc_session_id (safe even in non-HTTPS contexts)
   let currentSessionId = localStorage.getItem('qc_session_id');
   if (!currentSessionId) {
-    currentSessionId = crypto.randomUUID();
+    currentSessionId = generateUUID();
     localStorage.setItem('qc_session_id', currentSessionId);
   }
 
@@ -69,9 +70,12 @@ export async function registerAndCheckSession(
         ...settings,
         active_sessions: activeSessions
       };
-      userProfile.global_settings = updatedSettings;
-      setProfileState(userProfile);
-      localStorage.setItem(`cached_profile_${userId}`, JSON.stringify(userProfile));
+      const updatedProfile: Profile = {
+        ...userProfile,
+        global_settings: updatedSettings,
+      };
+      setProfileState(updatedProfile);
+      localStorage.setItem(`cached_profile_${userId}`, JSON.stringify(updatedProfile));
     } else if (error) {
       // Session tracking is an availability guard, not the authentication
       // source of truth. Keep the valid Supabase session usable during a

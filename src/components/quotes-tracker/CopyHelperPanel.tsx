@@ -197,8 +197,8 @@ const SalesSummaryBody: React.FC<SalesSummaryBodyProps> = ({
       <span className="text-emerald-300 font-semibold">{soldCount} Sale</span>
     </div>
     <div className="flex items-center justify-between">
-      <span className="text-rose-450 font-medium">Unsold:</span>
-      <span className="text-rose-350 font-semibold">{unsoldCount} Sale</span>
+      <span className="text-rose-400 font-medium">Unsold:</span>
+      <span className="text-rose-300 font-semibold">{unsoldCount} Sale</span>
     </div>
   </div>
 );
@@ -492,7 +492,7 @@ export const CopyHelperPanel: React.FC<CopyHelperPanelProps> = ({
                 <button type="button" onClick={() => setEditingQuickText1(true)} className="opacity-0 group-hover/item:opacity-100 p-1 text-theme-text-muted hover:text-blue-400 rounded transition-all cursor-pointer shrink-0" title="Edit text"><Pencil className="h-3 w-3" /></button>
               </div>
             )}
-            <button type="button" onClick={handleCopyQuickText1} className={`p-1 border rounded-md transition-all cursor-pointer shrink-0 ${localCopiedStates["text1"] || copiedStates["text1"] ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-400 hover:text-emerald-350" : "bg-theme-card-bg border-theme-border-input text-theme-text-muted hover:text-theme-text-primary"}`} title="Copy text">{localCopiedStates["text1"] || copiedStates["text1"] ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}</button>
+            <button type="button" onClick={handleCopyQuickText1} className={`p-1 border rounded-md transition-all cursor-pointer shrink-0 ${localCopiedStates["text1"] || copiedStates["text1"] ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-400 hover:text-emerald-300" : "bg-theme-card-bg border-theme-border-input text-theme-text-muted hover:text-theme-text-primary"}`} title="Copy text">{localCopiedStates["text1"] || copiedStates["text1"] ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}</button>
           </div>
           <div className="flex items-center justify-between p-2 bg-theme-page-bg border border-theme-border-muted rounded-lg group/item">
             {editingQuickText2 ? (
@@ -503,7 +503,7 @@ export const CopyHelperPanel: React.FC<CopyHelperPanelProps> = ({
                 <button type="button" onClick={() => setEditingQuickText2(true)} className="opacity-0 group-hover/item:opacity-100 p-1 text-theme-text-muted hover:text-blue-400 rounded transition-all cursor-pointer shrink-0" title="Edit text"><Pencil className="h-3 w-3" /></button>
               </div>
             )}
-            <button type="button" onClick={handleCopyQuickText2} className={`p-1 border rounded-md transition-all cursor-pointer shrink-0 ${localCopiedStates["text2"] || copiedStates["text2"] ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-400 hover:text-emerald-350" : "bg-theme-card-bg border-theme-border-input text-theme-text-muted hover:text-theme-text-primary"}`} title="Copy text">{localCopiedStates["text2"] || copiedStates["text2"] ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}</button>
+            <button type="button" onClick={handleCopyQuickText2} className={`p-1 border rounded-md transition-all cursor-pointer shrink-0 ${localCopiedStates["text2"] || copiedStates["text2"] ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-400 hover:text-emerald-300" : "bg-theme-card-bg border-theme-border-input text-theme-text-muted hover:text-theme-text-primary"}`} title="Copy text">{localCopiedStates["text2"] || copiedStates["text2"] ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}</button>
           </div>
         </div>
       ),

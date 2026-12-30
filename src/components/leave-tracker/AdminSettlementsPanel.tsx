@@ -548,12 +548,12 @@ export const AdminSettlementsPanel: React.FC<AdminSettlementsPanelProps> = ({
                                 ? settlement.action_type === 'carry_forward'
                                   ? 'bg-indigo-955/20 border-indigo-900/60 text-indigo-400'
                                   : settlement.action_type === 'adjust_leave'
-                                    ? 'bg-teal-955/20 border-teal-900/60 text-teal-400'
-                                    : 'bg-rose-955/20 border-rose-900/60 text-rose-400'
+                                    ? 'bg-teal-950/20 border-teal-900/60 text-teal-400'
+                                    : 'bg-rose-950/20 border-rose-900/60 text-rose-400'
                                 : settlement.action_type === 'carry_forward'
                                   ? 'bg-indigo-955/20 border-indigo-900/60 text-indigo-400'
                                   : settlement.action_type === 'payment'
-                                    ? 'bg-teal-955/20 border-teal-900/60 text-teal-400'
+                                    ? 'bg-teal-950/20 border-teal-900/60 text-teal-400'
                                     : 'bg-purple-955/20 border-purple-900/60 text-purple-400'
                               }`}
                           >
@@ -594,14 +594,14 @@ export const AdminSettlementsPanel: React.FC<AdminSettlementsPanelProps> = ({
                       <td className="px-6 py-4 whitespace-nowrap text-center">
                         {!settlement ? (
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 border rounded font-semibold text-[10px] ${remaining < 0
-                              ? 'bg-rose-955/25 border-rose-900/40 text-rose-455'
+                              ? 'bg-rose-950/25 border-rose-900/40 text-rose-400'
                               : 'bg-theme-page-bg border border-theme-border-input text-theme-text-muted'
                             }`}>
                             {remaining < 0 ? 'Outstanding Unpaid' : 'Not Initiated'}
                           </span>
                         ) : settlement.status === 'initiated' ? (
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 border rounded font-semibold text-[10px] animate-pulse ${remaining < 0
-                              ? 'bg-rose-955/25 border-rose-900/40 text-rose-455'
+                              ? 'bg-rose-950/25 border-rose-900/40 text-rose-400'
                               : 'bg-purple-955/25 border-purple-900/40 text-purple-400'
                             }`}>
                             <AlertCircle className="h-3 w-3" /> Preference Pending
@@ -626,7 +626,7 @@ export const AdminSettlementsPanel: React.FC<AdminSettlementsPanelProps> = ({
                                 disabled={initiatingId === staff.id}
                                 onClick={() => handleInitiatePreferenceRequest(staff, remaining)}
                                 title="Ask for Preference"
-                                className="p-2 bg-indigo-650/15 hover:bg-indigo-600 text-indigo-400 hover:text-white rounded-xl border border-indigo-500/20 disabled:bg-theme-card-bg/40 disabled:border-theme-border-muted disabled:text-theme-text-muted/80 transition-all cursor-pointer disabled:cursor-not-allowed flex items-center justify-center"
+                                className="p-2 bg-indigo-600/15 hover:bg-indigo-600 text-indigo-400 hover:text-white rounded-xl border border-indigo-500/20 disabled:bg-theme-card-bg/40 disabled:border-theme-border-muted disabled:text-theme-text-muted/80 transition-all cursor-pointer disabled:cursor-not-allowed flex items-center justify-center"
                               >
                                 <Send className="h-4 w-4" />
                               </button>
@@ -655,8 +655,8 @@ export const AdminSettlementsPanel: React.FC<AdminSettlementsPanelProps> = ({
                               }}
                               title={remaining < 0 ? "Settle Unpaid/Deduction" : "Direct Settle"}
                               className={`p-2 rounded-xl border transition-all cursor-pointer disabled:cursor-not-allowed flex items-center justify-center ${remaining < 0
-                                  ? 'bg-rose-655/15 hover:bg-rose-600 text-rose-400 hover:text-white border-rose-500/20'
-                                  : 'bg-blue-655/15 hover:bg-blue-655 text-blue-400 hover:text-white border-blue-500/20'
+                                  ? 'bg-rose-600/15 hover:bg-rose-600 text-rose-400 hover:text-white border-rose-500/20'
+                                  : 'bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white border-blue-500/20'
                                 }`}
                             >
                               <CheckCircle2 className="h-4 w-4" />
@@ -692,7 +692,7 @@ export const AdminSettlementsPanel: React.FC<AdminSettlementsPanelProps> = ({
                                   setShowSettleModal(true);
                                 }}
                                 title="Settle Leaves"
-                                className="p-2 bg-blue-655/15 hover:bg-blue-655 text-blue-400 hover:text-white rounded-xl border border-blue-500/20 transition-all cursor-pointer flex items-center justify-center"
+                                className="p-2 bg-blue-600/15 hover:bg-blue-600 text-blue-400 hover:text-white rounded-xl border border-blue-500/20 transition-all cursor-pointer flex items-center justify-center"
                               >
                                 <CheckCircle2 className="h-4 w-4" />
                               </button>

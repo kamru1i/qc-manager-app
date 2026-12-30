@@ -23,6 +23,8 @@ import { KpiSkeleton } from "@/components/common/skeleton/KpiSkeleton";
 import { PROFILE_COLUMNS, KPI_ASSESSMENT_COLUMNS } from "@/utils/dbColumns";
 import { useProfiles } from "@/contexts/ProfilesContext";
 import { recordsService } from "@/services";
+import { sanitizeSpreadsheetCell } from "@/utils/formatters";
+import { escapeHtml } from "@/utils/exportCore";
 
 interface UserKpiPerformancePanelProps {
   viewingStaff: Profile;
@@ -395,11 +397,16 @@ export const UserKpiPerformancePanel: React.FC<
     if (evaluatorModeProfile) return true;
     if (isAdminRole(currentUser)) return true;
 
-    // For supervisor, they can edit if they are a direct supervisor OR the manually designated appraiser
+    // For supervisor, they can edit if they are a direct supervisor, delegated KPI supervisor,
+    // full-delegation delegatee, OR the manually designated appraiser
     if (currentUser.role === "supervisor") {
       if (targetStaff.id === currentUser.id) return true; // Supervisor has full access to their own sheet
       const supervisorIds = targetStaff.supervisor_ids || [];
       const isDirectSupervisor = supervisorIds.includes(currentUser.id);
+      const isDelegatedKpiSupervisor = targetStaff.delegated_kpi_supervisor_id === currentUser.id;
+      const isFullDelegatedSupervisor = profilesList.some(
+        (p) => p.delegated_supervisor_id === currentUser.id && supervisorIds.includes(p.id),
+      );
 
       const name = (currentUser.full_name || "").trim().toLowerCase();
       const uname = (currentUser.username || "").trim().toLowerCase();
@@ -407,7 +414,7 @@ export const UserKpiPerformancePanel: React.FC<
       const isDesignated =
         appraiser && (name === appraiser || uname === appraiser);
 
-      return isDirectSupervisor || isDesignated;
+      return isDirectSupervisor || isDelegatedKpiSupervisor || isFullDelegatedSupervisor || isDesignated;
     }
 
     return false;
@@ -416,6 +423,8 @@ export const UserKpiPerformancePanel: React.FC<
     evaluatorModeProfile,
     targetStaff.id,
     targetStaff.supervisor_ids,
+    targetStaff.delegated_kpi_supervisor_id,
+    profilesList,
     appraiserName,
   ]);
 
@@ -625,20 +634,32 @@ export const UserKpiPerformancePanel: React.FC<
         }
       }
 
-      const { data: recordData } = await supabase
-        .from("records")
-        .select("file_type")
-        .eq("user_id", targetStaff.id)
-        .gte("submitted_at", startDate.toISOString())
-        .lte("submitted_at", endDate.toISOString());
+      const PAGE_SIZE = 1000;
+      const counts: Record<string, number> = {};
+      let total = 0;
+      let offset = 0;
+      let loadedAnyBatch = false;
 
-      if (recordData && active) {
-        const counts: Record<string, number> = {};
-        let total = 0;
-        recordData.forEach((r: any) => {
+      while (active) {
+        const { data: batch, error: batchError } = await supabase
+          .from("records")
+          .select("file_type")
+          .eq("user_id", targetStaff.id)
+          .gte("submitted_at", startDate.toISOString())
+          .lte("submitted_at", endDate.toISOString())
+          .range(offset, offset + PAGE_SIZE - 1);
+
+        if (batchError || !batch) break;
+        loadedAnyBatch = true;
+        for (const r of batch) {
           counts[r.file_type] = (counts[r.file_type] || 0) + 1;
           total++;
-        });
+        }
+        if (batch.length < PAGE_SIZE) break;
+        offset += PAGE_SIZE;
+      }
+
+      if (loadedAnyBatch && active) {
         setTypeCounts(counts);
         setTotalSubmissions(total);
 
@@ -1224,13 +1245,21 @@ export const UserKpiPerformancePanel: React.FC<
       }
 
       try {
-        const { data: assessments, error } = await supabase
-          .from("kpi_assessments")
-          .select("user_id")
-          .eq("month_year", monthYearKey)
-          .or(
-            `appraiser_name.ilike.%${userFullName || "NOTHING_HERE"}%,appraiser_name.ilike.%${userUsername || "NOTHING_HERE"}%`,
-          );
+        const sanitizeOrLike = (raw: string) =>
+          raw.replace(/[,()*"'\\]/g, "").replace(/[%_]/g, "").trim();
+        const safeFullName = sanitizeOrLike(userFullName);
+        const safeUsername = sanitizeOrLike(userUsername);
+        const orConditions: string[] = [];
+        if (safeFullName) orConditions.push(`appraiser_name.ilike.%${safeFullName}%`);
+        if (safeUsername) orConditions.push(`appraiser_name.ilike.%${safeUsername}%`);
+
+        const { data: assessments, error } = orConditions.length > 0
+          ? await supabase
+              .from("kpi_assessments")
+              .select("user_id")
+              .eq("month_year", monthYearKey)
+              .or(orConditions.join(","))
+          : { data: [], error: null };
 
         if (error) throw error;
 
@@ -1684,11 +1713,16 @@ export const UserKpiPerformancePanel: React.FC<
       `Appraiser Sign Date: ${appraiserSignDate || "N/A"}`,
     ]);
 
-    // Convert to Excel HTML table format
+    // Convert to Excel HTML table format (escaped and formula-injection safe)
     const htmlRows = rows
       .map(
         (r) =>
-          `<tr>${r.map((val) => `<td style="border: 1px solid #ddd; padding: 6px;">${val}</td>`).join("")}</tr>`,
+          `<tr>${r
+            .map((val) => {
+              const safeVal = escapeHtml(sanitizeSpreadsheetCell(val));
+              return `<td style="border: 1px solid #ddd; padding: 6px;">${safeVal}</td>`;
+            })
+            .join("")}</tr>`,
       )
       .join("\n");
 
@@ -1707,19 +1741,22 @@ export const UserKpiPerformancePanel: React.FC<
     const blob = new Blob([htmlContent], {
       type: "application/vnd.ms-excel;charset=utf-8",
     });
-    const fileName = `KPI_Assessment_${targetStaff.username || "user"}_${monthYearKey}.xls`;
+    const safeUser = (targetStaff.username || "user").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const safePeriod = (monthYearKey || "report").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const fileName = `KPI_Assessment_${safeUser}_${safePeriod}.xls`;
 
     if (Capacitor.isNativePlatform()) {
       try {
         const { Filesystem, Directory } = await import("@capacitor/filesystem");
         const { Share } = await import("@capacitor/share");
 
-        const reader = new FileReader();
-        const base64Data = await new Promise<string>((resolve) => {
+        const base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(reader.error || new Error("Failed to read Excel blob"));
           reader.onloadend = () => {
-            const base64String = reader.result as string;
-            const base64Clean = base64String.split(",")[1];
-            resolve(base64Clean);
+            const base64String = typeof reader.result === "string" ? reader.result : "";
+            const commaIdx = base64String.indexOf(",");
+            resolve(commaIdx >= 0 ? base64String.slice(commaIdx + 1) : base64String);
           };
           reader.readAsDataURL(blob);
         });
@@ -1764,12 +1801,17 @@ export const UserKpiPerformancePanel: React.FC<
       }
     } else {
       const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.setAttribute("href", url);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      toast.success("KPI sheet exported to Excel format!");
+      try {
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", fileName);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast.success("KPI sheet exported to Excel format!");
+      } finally {
+        URL.revokeObjectURL(url);
+      }
     }
 
 
@@ -2296,8 +2338,8 @@ export const UserKpiPerformancePanel: React.FC<
         </div>
 
         {/* 4. PERFORMANCE TABLE */}
-        <div className="overflow-x-auto rounded-xl border border-theme-border-input shadow-lg print:border-black print:border print:rounded-none">
-          <table className="w-full text-left text-xs border-collapse min-w-[900px] print:text-black print:bg-white">
+        <div className="overflow-x-auto rounded-xl border border-theme-border-input shadow-lg print:overflow-visible print:border-black print:border print:rounded-none">
+          <table className="w-full text-left text-xs border-collapse min-w-[900px] print:min-w-0 print:text-black print:bg-white">
             <thead>
               <tr className="bg-theme-card-bg border-b border-theme-border-input text-[11px] uppercase tracking-wider text-theme-text-muted print:bg-neutral-100 print:text-black print:border-black">
                 <th className="py-3 px-3 text-center border-r border-theme-border-input w-16 print:border-black">

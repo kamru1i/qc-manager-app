@@ -364,7 +364,7 @@ export function UserSettleModal({
                           {item.leave_category === 'Office Leave' ? 'Allocated Office Leave' : item.leave_category}
                         </h4>
                         <div className="flex items-center gap-1.5 text-[10px] text-theme-text-muted mt-0.5">
-                          <span className="bg-indigo-650/15 text-indigo-400 border border-indigo-900/45 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
+                          <span className="bg-indigo-600/15 text-indigo-400 border border-indigo-900/45 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
                             Period: {item.period === 'H1' ? 'January-June (H1)' : item.period === 'H2' ? 'July-December (H2)' : item.period}
                           </span>
                           <span>•</span>
@@ -394,7 +394,7 @@ export function UserSettleModal({
                             onClick={() => handleNegativeSelect(item.id, 'payment', item.remaining_days)}
                             className={`flex items-center justify-between p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
                               Math.abs(itemSplits.payment) > 0.01
-                                ? 'bg-rose-955/20 border-rose-500/80 shadow-[0_0_12px_rgba(239,68,68,0.15)]'
+                                ? 'bg-rose-950/20 border-rose-500/80 shadow-[0_0_12px_rgba(239,68,68,0.15)]'
                                 : 'bg-theme-page-bg/20 border-theme-border-muted hover:bg-theme-border-muted/40 hover:border-theme-border-input'
                             }`}
                           >
@@ -615,7 +615,7 @@ export function UserSettleModal({
                         {totalOutstandingOffice > 0 && (
                           <div className="flex items-center justify-between p-3 rounded-xl border bg-theme-card-bg/30 border-theme-border-muted/80 focus-within:border-purple-500/60 transition-all">
                             <div className="flex items-center gap-3">
-                              <div className="p-1.5 rounded-lg bg-purple-500/10 border border-purple-400/30 text-purple-450">
+                              <div className="p-1.5 rounded-lg bg-purple-500/10 border border-purple-400/30 text-purple-400">
                                 <ArrowRightLeft className="h-4 w-4" />
                               </div>
                               <div>
@@ -676,7 +676,7 @@ export function UserSettleModal({
                                   <button
                                     type="button"
                                     onClick={() => handleQuickAllocate(item.id, 'adjustLeave', item.remaining_days)}
-                                    className="px-2 py-1 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 text-purple-455 rounded-lg text-[10px] font-bold transition-all cursor-pointer"
+                                    className="px-2 py-1 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 text-purple-400 rounded-lg text-[10px] font-bold transition-all cursor-pointer"
                                   >
                                     All
                                   </button>
@@ -709,7 +709,7 @@ export function UserSettleModal({
                         </div>
 
                         {!isCorrect && (
-                          <div className="text-[10px] text-rose-455 font-semibold flex items-center justify-center gap-1 mt-1 bg-rose-500/5 py-0.5 rounded border border-rose-500/10">
+                          <div className="text-[10px] text-rose-400 font-semibold flex items-center justify-center gap-1 mt-1 bg-rose-500/5 py-0.5 rounded border border-rose-500/10">
                             <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                             Sum of allocations ({allocated}d) must match unused balance ({item.remaining_days}d).
                           </div>

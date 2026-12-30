@@ -10,6 +10,7 @@ import { Profile, QuotationMistake } from '@/types';
 import { useFormDraft } from '@/hooks/useFormDraft';
 import { UnsavedDraftModal } from '@/components/common/drafts/UnsavedDraftModal';
 import { QuotationMistakeDraft } from '@/services/draftService';
+import { getBusinessTodayDateKey } from '@/utils/businessDateTime';
 
 interface AddEditMistakeModalProps {
   isOpen: boolean;
@@ -84,30 +85,47 @@ export function AddEditMistakeModal({
     return DEFAULT_BRANCHES.map((b) => ({ value: b, label: b }));
   }, []);
 
-  // Sync state when modal opens or editingMistake changes
+  const lastInitializedKeyRef = React.useRef<string | null>(null);
+
+  // Sync state only when modal opens or the edited mistake ID changes (not on realtime profile updates)
   useEffect(() => {
-    if (isOpen) {
-      if (editingMistake) {
-        setDate(editingMistake.date || new Date().toISOString().split('T')[0]);
-        setFilename(editingMistake.filename || '');
-        setBranch(editingMistake.branch || '');
-        setUserId(editingMistake.user_id || '');
-        setCodename(editingMistake.codename || '');
-        setDetails(editingMistake.mistake_details || '');
-        setPenalty(editingMistake.penalty || '');
-      } else {
-        const today = new Date().toISOString().split('T')[0];
-        setDate(today);
-        setFilename('');
-        setBranch(branchOptions[0]?.value || 'ADI');
-        setUserId(userOptions[0]?.value || '');
-        setCodename(userOptions[0]?.codename || '');
-        setDetails('');
-        setPenalty('');
-      }
-      setErrors({});
+    if (!isOpen) {
+      lastInitializedKeyRef.current = null;
+      return;
     }
+
+    const initKey = editingMistake ? `edit:${editingMistake.id}` : 'new';
+    if (lastInitializedKeyRef.current === initKey) return;
+    lastInitializedKeyRef.current = initKey;
+
+    if (editingMistake) {
+      setDate(editingMistake.date || getBusinessTodayDateKey());
+      setFilename(editingMistake.filename || '');
+      setBranch(editingMistake.branch || '');
+      setUserId(editingMistake.user_id || '');
+      setCodename(editingMistake.codename || '');
+      setDetails(editingMistake.mistake_details || '');
+      setPenalty(editingMistake.penalty || '');
+    } else {
+      const today = getBusinessTodayDateKey();
+      setDate(today);
+      setFilename('');
+      setBranch(branchOptions[0]?.value || 'ADI');
+      setUserId(userOptions[0]?.value || '');
+      setCodename(userOptions[0]?.codename || '');
+      setDetails('');
+      setPenalty('');
+    }
+    setErrors({});
   }, [isOpen, editingMistake, branchOptions, userOptions]);
+
+  // Populate default user if userOptions finishes loading after modal opens for a new entry
+  useEffect(() => {
+    if (isOpen && !editingMistake && !userId && userOptions.length > 0) {
+      setUserId(userOptions[0].value);
+      setCodename(userOptions[0].codename);
+    }
+  }, [isOpen, editingMistake, userId, userOptions]);
 
   // When selected user changes, sync codename internally
   const handleUserChange = (selectedId: string) => {
@@ -146,7 +164,7 @@ export function AddEditMistakeModal({
   }, []);
 
   const handleDiscardMistakeDraft = React.useCallback(() => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = getBusinessTodayDateKey();
     setDate(today);
     setFilename('');
     setBranch(branchOptions[0]?.value || 'ADI');

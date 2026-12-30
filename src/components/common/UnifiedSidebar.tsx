@@ -199,7 +199,7 @@ export const UnifiedSidebar: React.FC<UnifiedSidebarProps> = ({
 
   return (
     <aside
-      className={`shrink-0 bg-theme-card-bg/40 backdrop-blur-xl border-r border-theme-border-input/60 rounded-none p-4 select-none transition-all duration-300 ease-out h-full overflow-y-auto custom-scrollbar ${
+      className={`shrink-0 bg-theme-card-bg/40 backdrop-blur-xl border-r border-theme-border-input/60 rounded-none p-4 select-none transition-all duration-300 ease-out h-full overflow-y-auto custom-scrollbar print:hidden ${
         isSidebarCollapsed ? 'w-20' : 'w-64'
       }`}
     >

@@ -1436,7 +1436,7 @@ export const StaffSettingsForm: React.FC<StaffSettingsFormProps> = ({
                       }}
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
                         currentOverride === true
-                          ? 'bg-emerald-955/40 text-emerald-400 border border-emerald-500/40 shadow-xs'
+                          ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-500/40 shadow-xs'
                           : 'text-theme-text-muted hover:text-theme-text-secondary'
                       }`}
                     >
@@ -1450,7 +1450,7 @@ export const StaffSettingsForm: React.FC<StaffSettingsFormProps> = ({
                       }}
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
                         currentOverride === false
-                          ? 'bg-rose-955/40 text-rose-400 border border-rose-500/40 shadow-xs'
+                          ? 'bg-rose-950/40 text-rose-400 border border-rose-500/40 shadow-xs'
                           : 'text-theme-text-muted hover:text-theme-text-secondary'
                       }`}
                     >

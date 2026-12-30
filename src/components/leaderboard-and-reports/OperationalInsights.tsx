@@ -55,7 +55,7 @@ export const OperationalInsights: React.FC<OperationalInsightsProps> = ({
       </div>
 
       <div className="mt-6 pt-4 border-t border-slate-800/60">
-        <span className="text-[10px] text-slate-505 font-bold uppercase tracking-wider block mb-2">
+        <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-2">
           Executive Summary
         </span>
         <p className="text-xs text-slate-300 leading-relaxed font-medium">

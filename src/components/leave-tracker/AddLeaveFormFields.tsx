@@ -474,7 +474,7 @@ export const AddLeaveFormFields: React.FC<AddLeaveFormFieldsProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRemoveBulkDate(index)}
-                      className="p-1.5 bg-red-955/60 hover:bg-red-900 border border-red-900/50 text-red-400 rounded-lg transition-all flex items-center justify-center cursor-pointer shrink-0"
+                      className="p-1.5 bg-red-950/60 hover:bg-red-900 border border-red-900/50 text-red-400 rounded-lg transition-all flex items-center justify-center cursor-pointer shrink-0"
                       title="Remove date"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -700,7 +700,7 @@ export const AddLeaveFormFields: React.FC<AddLeaveFormFieldsProps> = ({
                         onClick={() => !isDateBlocked && setAdjustmentCategory("Eid-ul-Fitr")}
                         className={`flex items-center justify-between px-3 py-2 rounded-lg border text-left transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
                           adjustmentCategory === "Eid-ul-Fitr"
-                            ? "bg-purple-955/30 border-purple-500/50 text-purple-450 font-semibold"
+                            ? "bg-purple-955/30 border-purple-500/50 text-purple-400 font-semibold"
                             : "bg-theme-card-bg/40 border-theme-border-input text-theme-text-secondary hover:bg-theme-card-bg"
                         }`}
                       >
@@ -717,7 +717,7 @@ export const AddLeaveFormFields: React.FC<AddLeaveFormFieldsProps> = ({
                         onClick={() => !isDateBlocked && setAdjustmentCategory("Eid-ul-Adha")}
                         className={`flex items-center justify-between px-3 py-2 rounded-lg border text-left transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
                           adjustmentCategory === "Eid-ul-Adha"
-                            ? "bg-purple-950/30 border-purple-500/50 text-purple-450 font-semibold"
+                            ? "bg-purple-950/30 border-purple-500/50 text-purple-400 font-semibold"
                             : "bg-theme-card-bg/40 border-theme-border-input text-theme-text-secondary hover:bg-theme-card-bg"
                         }`}
                       >

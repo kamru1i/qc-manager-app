@@ -9,7 +9,7 @@ export const TableSkeleton: React.FC<TableSkeletonProps> = ({ rows = 5, classNam
   return (
     <div className={`w-full flex flex-col gap-4 animate-pulse ${className}`}>
       <div className="overflow-x-auto rounded-xl border border-slate-900 bg-slate-955/20">
-        <table className="min-w-full divide-y divide-slate-805">
+        <table className="min-w-full divide-y divide-slate-800">
           <thead className="bg-slate-955/60">
             <tr>
               <th className="px-6 py-3.5 text-left"><div className="h-3 w-16 bg-slate-800 rounded"></div></th>

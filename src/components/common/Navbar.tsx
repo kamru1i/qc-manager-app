@@ -19,6 +19,7 @@ import { useGlobalSearch } from "@/contexts/GlobalSearchContext";
 
 import { isTabVisibleForRole } from "@/utils/permissionService";
 import { getGlobalSettingsFromProfile } from "@/utils/dashboardHelpers";
+import { formatWorkingHours } from "@/utils/leaveCalculations";
 import { UserDisplayName } from "@/components/common/UserDisplayName";
 import { LiveClock } from "@/components/common/LiveClock";
 import { BadgeInfo } from "@/utils/leaderboardHelper";
@@ -48,20 +49,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onManualSync,
   onMenuToggle,
 }) => {
-  const formatWorkingHours = (hours: number | string) => {
-    const h = parseFloat(String(hours));
-    if (isNaN(h)) return "9 hours 30 mins";
-    const wholeHours = Math.floor(h);
-    const fraction = h - wholeHours;
-    if (fraction === 0.5) {
-      return `${wholeHours} hours 30 mins`;
-    }
-    if (fraction === 0) {
-      return `${wholeHours} hours`;
-    }
-    return `${h} hours`;
-  };
-
   const router = useRouter();
   const { openSearch, openShortcutsHelp, isMac } = useGlobalSearch();
   const [isNative, setIsNative] = React.useState(false);
@@ -81,7 +68,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
-      className="shrink-0 bg-theme-card-bg/60 backdrop-blur-md border-b border-theme-border-input/60 px-4 py-3 sm:px-6 lg:px-8 z-30"
+      className="shrink-0 bg-theme-card-bg/60 backdrop-blur-md border-b border-theme-border-input/60 px-4 py-3 sm:px-6 lg:px-8 z-30 print:hidden"
     >
       <div className="w-full flex justify-between items-center">
         <div className="flex items-center gap-3">

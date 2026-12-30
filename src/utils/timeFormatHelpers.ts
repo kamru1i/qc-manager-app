@@ -42,14 +42,8 @@ export function formatTimeForDisplay(timeStr: string | null | undefined, is24Hou
   if (!clean) return '';
 
   if (is24Hour) {
-    const parts = clean.split(':');
-    if (parts.length >= 2) {
-      const h = parseInt(parts[0], 10);
-      const m = parseInt(parts[1], 10);
-      if (!isNaN(h) && !isNaN(m)) {
-        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-      }
-    }
+    const canonical = parseToCanonicalTime(clean);
+    if (canonical) return canonical;
     return clean.substring(0, 5);
   }
 

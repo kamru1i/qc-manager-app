@@ -19,7 +19,6 @@ def main():
     # Check key presence
     if signing_key:
         print(f"[PASS] TAURI_SIGNING_PRIVATE_KEY is set ({len(signing_key)} chars)")
-        print(f"       Preview: {signing_key[:30]}...")
 
         # Check for common issues
         if signing_key.startswith("dW5"):

@@ -280,7 +280,7 @@ export const isTabVisibleForRole = (
   }
 
   const now = Date.now();
-  const tempEntries = globalSettings?.temp_access ?? [];
+  const tempEntries = gs?.temp_access ?? [];
 
   // 1st Priority: Specific Per-User temporary override (matches user.id or user.codename/username/full_name)
   const userOverride = tempEntries.find(
@@ -439,18 +439,21 @@ export const canAccessModule = (
 ): boolean => {
   if (!currentUser) return false;
 
+  // Normalize dashboard tab alias 'chuti' to canonical module key 'leave'
+  const normalizedModule = module === 'chuti' ? 'leave' : module;
+
   // 1. Target User Workspace Authorization Boundary:
   // When targetUser is passed (and is not currentUser), check that targetUser has the workspace enabled.
   // If target user's workspace is OFF, nobody (even Admin/Superadmin) can access that user's workspace/history.
   if (targetUser && targetUser.id !== currentUser.id) {
-    if (module === 'leave' && targetUser.has_chuti_access !== true) return false;
+    if (normalizedModule === 'leave' && targetUser.has_chuti_access !== true) return false;
     if (
-      (module === 'quotes' || module === 'leaderboard' || module === 'my_report' || module === 'all_report' || module === 'kpi' || module === 'user_profile_kpi') &&
+      (normalizedModule === 'quotes' || normalizedModule === 'leaderboard' || normalizedModule === 'my_report' || normalizedModule === 'all_report' || normalizedModule === 'kpi' || normalizedModule === 'user_profile_kpi') &&
       targetUser.has_quotes_access !== true
     ) {
       return false;
     }
-    if (module === 'todo' && !isSuperadmin(targetUser) && targetUser.has_todo_access !== true) return false;
+    if (normalizedModule === 'todo' && !isSuperadmin(targetUser) && targetUser.has_todo_access !== true) return false;
   }
 
   if (isSuperadmin(currentUser)) return true;
@@ -463,7 +466,7 @@ export const canAccessModule = (
 
   // Admin reports restriction: Admin (non-superadmin) should ONLY see leaderboard and all_report in reports, NOT my_report or kpi
   if (currentUser.role === 'admin') {
-    if (module === 'my_report' || module === 'kpi') {
+    if (normalizedModule === 'my_report' || normalizedModule === 'kpi') {
       return false;
     }
   }
@@ -473,38 +476,38 @@ export const canAccessModule = (
   // takes effect both in the UI and for direct Supabase requests.
   // For quotes reports: Leaderboard viewing is open to authorized roles regardless of personal quotes access,
   // while all_report requires quotes workspace access (or admin role).
-  if (module === 'leave' && currentUser.has_chuti_access !== true) return false;
+  if (normalizedModule === 'leave' && currentUser.has_chuti_access !== true) return false;
   if (
-    module === 'all_report' &&
+    normalizedModule === 'all_report' &&
     currentUser.has_quotes_access !== true &&
     currentUser.role !== 'admin'
   ) {
     return false;
   }
-  if (module === 'my_report' && currentUser.has_quotes_access !== true) {
+  if (normalizedModule === 'my_report' && currentUser.has_quotes_access !== true) {
     return false;
   }
   // For quotes workspace: Admin retains administrative submission/review access even if has_quotes_access is false
-  if (module === 'quotes' && currentUser.has_quotes_access !== true && currentUser.role !== 'admin') {
+  if (normalizedModule === 'quotes' && currentUser.has_quotes_access !== true && currentUser.role !== 'admin') {
     return false;
   }
-  if (module === 'todo') return currentUser.has_todo_access === true;
+  if (normalizedModule === 'todo') return currentUser.has_todo_access === true;
 
   // Single source of truth: Tab Access (per role) configuration in global_settings
   const gs = globalSettings || currentUser.global_settings;
-  const isVisible = isTabVisibleForRole(currentUser, module, gs);
+  const isVisible = isTabVisibleForRole(currentUser, normalizedModule, gs);
   if (!isVisible) return false;
 
   // Additional target-user supervision checks for team management
   if (targetUser && currentUser.role === 'supervisor') {
     if (targetUser.id === currentUser.id) return true;
-    if (module === 'leave') {
+    if (normalizedModule === 'leave') {
       return (
         isSupervisedTeam(currentUser, targetUser, profilesList) ||
         targetUser.delegated_leave_supervisor_id === currentUser.id
       );
     }
-    if (module === 'kpi') {
+    if (normalizedModule === 'kpi') {
       return (
         isDirectlySupervised(currentUser, targetUser) ||
         targetUser.delegated_kpi_supervisor_id === currentUser.id

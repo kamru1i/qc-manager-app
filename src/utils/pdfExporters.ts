@@ -1,7 +1,7 @@
 import { User as SupabaseUser } from '@supabase/supabase-js';
 import { Profile, GovtHolidayResponse } from '../types';
 import { ChutiRecord } from './offlineSync';
-import { calculateStats, formatTimeToAMPM, getCleanComment, getLatestActionComment, formatDate, escapeHtml } from './dashboardHelpers';
+import { calculateStats, formatTimeToAMPM, getLatestActionComment, formatDate, escapeHtml } from './dashboardHelpers';
 import { printHtml, buildTeamWiseTablesHtml } from './exportCore';
 
 export const exportIndividualPDF = (
@@ -27,7 +27,7 @@ export const exportIndividualPDF = (
     }
 
     const showOvertime = activeProfile?.allow_overtime === true;
-    const stats = calculateStats(recordsToExport);
+    const stats = calculateStats(recordsToExport, activeProfile?.working_hours || 9.5);
 
     let rowsHtml = '';
     recordsToExport.forEach(r => {
@@ -69,7 +69,7 @@ export const exportIndividualPDF = (
           .header h1 { margin: 0 0 5px 0; font-size: 22px; color: #0f172a; }
           .header p { margin: 0; font-size: 13px; color: #64748b; }
           
-          .info-grid { display: grid; grid-template-cols: 1fr 1fr; gap: 15px; margin-bottom: 25px; font-size: 13px; }
+          .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 25px; font-size: 13px; }
           .info-card { background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 15px; border-radius: 8px; }
           .info-card strong { color: #0f172a; }
           
@@ -108,24 +108,24 @@ export const exportIndividualPDF = (
           </div>
           <div class="info-card">
             <strong>Report Filters:</strong><br>
-            Year: ${filters.selectedYear || 'All'}<br>
-            Date Range: ${filters.filterStartDate ? formatDate(filters.filterStartDate) : 'Start'} to ${filters.filterEndDate ? formatDate(filters.filterEndDate) : 'End'}
+            Year: ${escapeHtml(filters.selectedYear || 'All')}<br>
+            Date Range: ${escapeHtml(filters.filterStartDate ? formatDate(filters.filterStartDate) : 'Start')} to ${escapeHtml(filters.filterEndDate ? formatDate(filters.filterEndDate) : 'End')}
           </div>
         </div>
 
         <div class="stats-grid">
           <div class="stat-box">
             <span>Short Leave</span>
-            <strong>${stats.shortHours} hrs</strong>
+            <strong>${escapeHtml(stats.shortHours)} hrs</strong>
           </div>
           <div class="stat-box">
             <span>Full Leave</span>
-            <strong>${stats.fullLeaves} days</strong>
+            <strong>${escapeHtml(stats.fullLeaves)} days</strong>
           </div>
 
           ${showOvertime ? `<div class="stat-box">
             <span>Overtime</span>
-            <strong>${stats.overtimeHours} hrs</strong>
+            <strong>${escapeHtml(stats.overtimeHours)} hrs</strong>
           </div>` : ''}
         </div>
 
@@ -146,14 +146,6 @@ export const exportIndividualPDF = (
             ${rowsHtml}
           </tbody>
         </table>
-
-        <script>
-          window.onload = function() {
-            setTimeout(function() {
-              window.print();
-            }; 500);
-          }
-        </script>
       </body>
       </html>
     `;
@@ -222,13 +214,13 @@ export const exportIndividualPDF = (
       <body>
         <div class="header">
           <h1>Staff Leave Summary Report</h1>
-          <p>Official Report Generated On: ${new Date().toLocaleDateString('en-US')}</p>
+          <p>Official Report Generated On: ${escapeHtml(new Date().toLocaleDateString('en-US'))}</p>
         </div>
         
         <div class="filters-card">
           <strong>Report Filters:</strong><br>
-          Year: ${filters.selectedYear || 'All'}<br>
-          Date Range: ${filters.filterStartDate ? formatDate(filters.filterStartDate) : 'Start'} to ${filters.filterEndDate ? formatDate(filters.filterEndDate) : 'End'}
+          Year: ${escapeHtml(filters.selectedYear || 'All')}<br>
+          Date Range: ${escapeHtml(filters.filterStartDate ? formatDate(filters.filterStartDate) : 'Start')} to ${escapeHtml(filters.filterEndDate ? formatDate(filters.filterEndDate) : 'End')}
         </div>
 
         <table>
@@ -246,22 +238,13 @@ export const exportIndividualPDF = (
             ${rowsHtml}
           </tbody>
         </table>
-
-        <script>
-          window.onload = function() {
-            setTimeout(function() {
-              window.print();
-            }; 500);
-          }
-        </script>
       </body>
       </html>
     `;
     printHtml(htmlContent, onSuccess, onError);
   };
 
-
-  // Export Govt Holiday Responses as Excel
+  // Export Govt Holiday Responses as PDF
   export const exportHolidayResponsesPDF = (
     responses: GovtHolidayResponse[],
     onSuccess: () => void,
@@ -316,7 +299,7 @@ export const exportIndividualPDF = (
       <body>
         <div class="header">
           <h1>Govt Holiday Staff Response Report</h1>
-          <p>Report Generated On: ${new Date().toLocaleDateString('en-US')}</p>
+          <p>Report Generated On: ${escapeHtml(new Date().toLocaleDateString('en-US'))}</p>
         </div>
         
         <table>
@@ -333,21 +316,13 @@ export const exportIndividualPDF = (
             ${rowsHtml}
           </tbody>
         </table>
-
-        <script>
-          window.onload = function() {
-            setTimeout(function() {
-              window.print();
-            }; 500);
-          }
-        </script>
       </body>
       </html>
     `;
     printHtml(htmlContent, onSuccess, onError);
   };
 
-  // Export Settlements as Excel
+  // Export Settlements as PDF
   export const exportSettlementsPDF = (
     settlementsData: Array<{
       staffName: string;
@@ -381,7 +356,7 @@ export const exportIndividualPDF = (
         <tr>
           <td>${escapeHtml(s.staffName)}</td>
           <td>${escapeHtml(s.username.toUpperCase())}</td>
-          <td><strong>${s.remainingDays} days</strong></td>
+          <td><strong>${escapeHtml(s.remainingDays)} days</strong></td>
           <td>${escapeHtml(s.actionLabel)}</td>
           <td><span class="status-badge ${statusBadgeClass}">${escapeHtml(s.status === 'initiated' ? 'Preference Pending' : s.status === 'responded' ? 'Preference Submitted' : s.status)}</span></td>
         </tr>
@@ -392,7 +367,7 @@ export const exportIndividualPDF = (
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Unified Leave Review & Settlements Report - ${year}</title>
+        <title>Unified Leave Review & Settlements Report - ${escapeHtml(year)}</title>
         <meta charset="utf-8">
         <style>
           body { font-family: system-ui, -apple-system, sans-serif; color: #1e293b; line-height: 1.5; padding: 20px; }
@@ -422,7 +397,7 @@ export const exportIndividualPDF = (
       <body>
         <div class="header">
           <h1>Unified Leave Review & Settlements Report</h1>
-          <p>Generated On: ${new Date().toLocaleDateString('en-US')}</p>
+          <p>Generated On: ${escapeHtml(new Date().toLocaleDateString('en-US'))}</p>
         </div>
         
         <div class="info-card">
@@ -446,14 +421,6 @@ export const exportIndividualPDF = (
             ${rowsHtml}
           </tbody>
         </table>
-
-        <script>
-          window.onload = function() {
-            setTimeout(function() {
-              window.print();
-            }; 500);
-          }
-        </script>
       </body>
       </html>
     `;
@@ -504,15 +471,8 @@ export const exportIndividualPDF = (
           <p>Date: ${escapeHtml(formatDate(selectedDate))}</p>
         </div>
         ${tablesHtml}
-        <script>
-          window.onload = function() {
-            setTimeout(function() {
-              window.print();
-            }; 500);
-          }
-        </script>
       </body>
       </html>
     `;
     printHtml(htmlContent, onSuccess, onError);
-  }
+  };

@@ -168,9 +168,12 @@ export function saveNavigationContext(
       existing = JSON.parse(raw);
     }
 
+    const nextMainTab = updates.mainTab || existing?.mainTab || 'chuti';
+    const isSwitchingMainTab = Boolean(updates.mainTab && existing?.mainTab && updates.mainTab !== existing.mainTab);
+
     const merged: NavigationContextState = {
-      mainTab: updates.mainTab || existing?.mainTab || 'chuti',
-      subtab: updates.subtab !== undefined ? updates.subtab : existing?.subtab,
+      mainTab: nextMainTab,
+      subtab: updates.subtab !== undefined ? updates.subtab : (isSwitchingMainTab ? undefined : existing?.subtab),
       quotesFilters: {
         monthly: {
           ...existing?.quotesFilters?.monthly,

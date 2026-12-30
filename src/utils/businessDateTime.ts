@@ -41,11 +41,14 @@ export interface BusinessDateParts {
 export function getBusinessDateParts(dateInput?: string | Date | null): BusinessDateParts {
   if (!dateInput) return { year: '', month: '', day: '', dateKey: '' };
 
-  const cacheKey = typeof dateInput === 'string' ? dateInput : dateInput.toISOString();
-  const cached = dhakaDatePartsCache.get(cacheKey);
-  if (cached) return cached;
-
   try {
+    if (dateInput instanceof Date && isNaN(dateInput.getTime())) {
+      return { year: '', month: '', day: '', dateKey: '' };
+    }
+    const cacheKey = typeof dateInput === 'string' ? dateInput : dateInput.toISOString();
+    const cached = dhakaDatePartsCache.get(cacheKey);
+    if (cached) return cached;
+
     const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
     if (isNaN(d.getTime())) return { year: '', month: '', day: '', dateKey: '' };
 
@@ -129,18 +132,19 @@ export function formatBusinessDate(dateStr: string | null | undefined): string {
     const ddmmyyyyMatch = String(dateStr).match(/^(\d{2})-(\d{2})-(\d{4})$/);
     if (ddmmyyyyMatch) return dateStr;
 
+    // Date-only YYYY-MM-DD — avoid UTC shift
+    const yyyymmddMatch = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (yyyymmddMatch) {
+      return `${yyyymmddMatch[3]}-${yyyymmddMatch[2]}-${yyyymmddMatch[1]}`;
+    }
+
     // Interpret ISO timestamps in Asia/Dhaka (+06:00)
     const { day, month, year } = getBusinessDateParts(dateStr);
     if (day && month && year) {
       return `${day}-${month}-${year}`;
     }
 
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return dateStr;
-    const dayFallback = String(date.getDate()).padStart(2, '0');
-    const monthFallback = String(date.getMonth() + 1).padStart(2, '0');
-    const yearFallback = date.getFullYear();
-    return `${dayFallback}-${monthFallback}-${yearFallback}`;
+    return dateStr;
   } catch {
     return dateStr;
   }
@@ -158,7 +162,7 @@ export function formatDateToYYYYMMDD(val: string | null | undefined): string {
   if (!str) return '';
 
   // Match DD-MM-YYYY or DD/MM/YYYY
-  const ddmmyyyyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  const ddmmyyyyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
   if (ddmmyyyyMatch) {
     const [, day, month, year] = ddmmyyyyMatch;
     const mm = month.padStart(2, '0');
@@ -166,8 +170,8 @@ export function formatDateToYYYYMMDD(val: string | null | undefined): string {
     return `${year}-${mm}-${dd}`;
   }
 
-  // Match YYYY-MM-DD
-  const yyyymmddMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  // Match date-only YYYY-MM-DD or YYYY/MM/DD
+  const yyyymmddMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
   if (yyyymmddMatch) {
     const [, year, month, day] = yyyymmddMatch;
     const mm = month.padStart(2, '0');
@@ -175,13 +179,9 @@ export function formatDateToYYYYMMDD(val: string | null | undefined): string {
     return `${year}-${mm}-${dd}`;
   }
 
-  const d = new Date(str);
-  if (!isNaN(d.getTime())) {
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
-  }
+  // Interpret full ISO timestamps in Asia/Dhaka (+06:00)
+  const { dateKey } = getBusinessDateParts(str);
+  if (dateKey) return dateKey;
 
   return '';
 }
@@ -193,6 +193,13 @@ export function formatBusinessTime(dateStr: string | null | undefined): string {
   if (!dateStr) return '-';
   const str = String(dateStr).trim();
   if (!str) return '-';
+
+  // Already in 12-hour AM/PM format
+  const existingAmPm = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s?(AM|PM)$/i);
+  if (existingAmPm) {
+    const hh = String(parseInt(existingAmPm[1], 10)).padStart(2, '0');
+    return `${hh}:${existingAmPm[2]} ${existingAmPm[3].toUpperCase()}`;
+  }
 
   // Check if it is a HH:mm or HH:mm:ss string e.g. "13:00" or "22:30"
   const hhmmMatch = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
@@ -220,6 +227,13 @@ export function formatBusinessTime(dateStr: string | null | undefined): string {
 /** Alias for backward compatibility */
 export const formatTimeToAMPM = formatBusinessTime;
 
+const dhaka24hTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: BUSINESS_TIMEZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 /**
  * Format timestamp/time string to 24-hour HH:MM format for HTML time inputs.
  */
@@ -228,14 +242,18 @@ export function formatTimeToHHMM(val: string | null | undefined): string {
   const str = String(val).trim();
   if (!str) return '12:00';
 
-  const d = new Date(str);
-  if (!isNaN(d.getTime())) {
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return `${hh}:${mm}`;
+  // Handle 24-hour HH:mm or HH:mm:ss strings directly
+  const hhmmMatch = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (hhmmMatch) {
+    const h = parseInt(hhmmMatch[1], 10);
+    const m = parseInt(hhmmMatch[2], 10);
+    if (!isNaN(h) && !isNaN(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
   }
 
-  const ampmMatch = str.match(/^(\d{1,2}):(\d{2})\s?(AM|PM)$/i);
+  // Handle 12-hour AM/PM strings
+  const ampmMatch = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s?(AM|PM)$/i);
   if (ampmMatch) {
     let hours = Number(ampmMatch[1]);
     const minutes = ampmMatch[2];
@@ -244,6 +262,14 @@ export function formatTimeToHHMM(val: string | null | undefined): string {
     if (meridiem === 'AM' && hours === 12) hours = 0;
     const hh = String(hours).padStart(2, '0');
     return `${hh}:${minutes}`;
+  }
+
+  // Interpret full ISO timestamps in Asia/Dhaka (+06:00)
+  const d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    const formatted = dhaka24hTimeFormatter.format(d);
+    // Some ICU builds emit "24:00" for midnight under hour12: false
+    return formatted.startsWith('24:') ? `00:${formatted.slice(3)}` : formatted;
   }
 
   return '12:00';

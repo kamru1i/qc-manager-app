@@ -116,15 +116,19 @@ export function useAppEventBus() {
   return ctx;
 }
 
-/** Hook to subscribe to a specific event with auto-cleanup */
+/** Hook to subscribe to a specific event with auto-cleanup and always-fresh callback */
 export function useAppEvent<K extends AppEventName>(
   event: K,
   callback: EventCallback<AppEventMap[K]>,
-  deps: React.DependencyList = []
+  _deps: React.DependencyList = []
 ) {
   const { on } = useAppEventBus();
+  const callbackRef = useRef<EventCallback<AppEventMap[K]>>(callback);
   useEffect(() => {
-    return on(event, callback);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, event, ...deps]);
+    callbackRef.current = callback;
+  });
+
+  useEffect(() => {
+    return on(event, (data) => callbackRef.current(data));
+  }, [on, event]);
 }

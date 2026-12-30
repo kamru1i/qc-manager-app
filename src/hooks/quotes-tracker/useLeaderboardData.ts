@@ -155,7 +155,7 @@ export const useLeaderboardData = (currentProfile: Profile | null) => {
     selectedYear !== currentYearStr &&
     archiveYears.includes(selectedYear);
 
-  const isFetchingRef = useRef(false);
+  const fetchRequestIdRef = useRef(0);
 
   // Shared profiles list — used to detect which fields actually changed on
   // realtime profile UPDATEs (payload.old only carries the primary key under
@@ -169,9 +169,8 @@ export const useLeaderboardData = (currentProfile: Profile | null) => {
 
   const fetchLeaderboard = useCallback(async (isSilent = false) => {
     if (!currentProfile) return;
-    if (isFetchingRef.current) return;
+    const reqId = ++fetchRequestIdRef.current;
 
-    isFetchingRef.current = true;
     if (!isSilent) setLoading(true);
 
     try {
@@ -186,6 +185,7 @@ export const useLeaderboardData = (currentProfile: Profile | null) => {
         p_tz: timeZone,
       });
 
+      if (reqId !== fetchRequestIdRef.current) return;
       if (rpcError) throw rpcError;
 
       const mappedData: LeaderboardUser[] = (data || []).map((row: any) => ({
@@ -215,13 +215,15 @@ export const useLeaderboardData = (currentProfile: Profile | null) => {
       };
       setError(null);
     } catch (err: any) {
+      if (reqId !== fetchRequestIdRef.current) return;
       console.error('Error fetching leaderboard data:', err);
       setError(err.message || 'Failed to load leaderboard');
     } finally {
-      setLoading(false);
-      isFetchingRef.current = false;
+      if (reqId === fetchRequestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [selectedYear, selectedMonth, currentProfile?.id]);
+  }, [selectedYear, selectedMonth, currentProfile, getCacheKey]);
 
   // Fetch unique month/year dates that contain submitted records
   const fetchAvailableDates = useCallback(async () => {
@@ -252,9 +254,11 @@ export const useLeaderboardData = (currentProfile: Profile | null) => {
   // are already frozen at prune time; today's/monthly counts don't exist for
   // archived years, so they surface as 0 (yearly total is the ranking basis).
   const fetchArchivedYearData = useCallback(async (year: string, isSilent = false) => {
+    const reqId = ++fetchRequestIdRef.current;
     if (!isSilent) setLoading(true);
     try {
       const { data, error: archErr } = await recordsService.getLeaderboardArchive(Number(year));
+      if (reqId !== fetchRequestIdRef.current) return;
       if (archErr) throw archErr;
 
       const mappedData: LeaderboardUser[] = (data || []).map((row: any) => ({
@@ -284,10 +288,13 @@ export const useLeaderboardData = (currentProfile: Profile | null) => {
       };
       setError(null);
     } catch (err: any) {
+      if (reqId !== fetchRequestIdRef.current) return;
       console.error('Error fetching archived leaderboard data:', err);
       setError(err.message || 'Failed to load archived leaderboard');
     } finally {
-      setLoading(false);
+      if (reqId === fetchRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [getCacheKey]);
 
