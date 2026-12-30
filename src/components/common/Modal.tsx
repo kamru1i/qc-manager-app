@@ -25,6 +25,7 @@ export const Modal: React.FC<ModalProps> = ({
   const [shouldRender, setShouldRender] = React.useState(isOpen);
   const [isAnimated, setIsAnimated] = React.useState(false);
   const [mounted, setMounted] = React.useState(false);
+  const titleId = React.useId();
 
   React.useEffect(() => {
     setMounted(true);
@@ -69,6 +70,9 @@ export const Modal: React.FC<ModalProps> = ({
     >
       <div className="flex min-h-full items-center justify-center p-4">
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
           className={`bg-theme-card-bg border border-theme-border-input shadow-2xl rounded-2xl w-full ${maxWidthClass} p-6 relative font-sans my-8 transform transition-all duration-200 ease-out ${
             isAnimated
               ? "scale-100 opacity-100 translate-y-0"
@@ -84,7 +88,7 @@ export const Modal: React.FC<ModalProps> = ({
 
           {/* Header */}
           <div className="relative z-10 flex justify-between items-center border-b border-theme-border-input/80 pb-3 mb-5">
-            <h3 className="text-base font-bold text-theme-text-primary flex items-center gap-2">
+            <h3 id={titleId} className="text-base font-bold text-theme-text-primary flex items-center gap-2">
               {icon}
               {title}
             </h3>

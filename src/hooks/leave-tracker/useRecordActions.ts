@@ -98,8 +98,7 @@ export const useRecordActions = ({
         await mergeCacheData('records_cache', [cachedRecordItem]);
 
         if (!options?.skipFetch) {
-          await fetchRecords(true);
-          await fetchAvailableDates();
+          await Promise.all([fetchRecords(true), fetchAvailableDates()]);
         }
         if (!options?.skipToast) {
           showToast('success', 'Saved offline! Data will sync when online.');
@@ -121,8 +120,7 @@ export const useRecordActions = ({
       if (error) throw error;
 
       if (!options?.skipFetch) {
-        await fetchRecords(true);
-        await fetchAvailableDates();
+        await Promise.all([fetchRecords(true), fetchAvailableDates()]);
       }
       if (!options?.skipToast) {
         showToast('success', 'Data entry saved successfully!');
@@ -143,16 +141,6 @@ export const useRecordActions = ({
     if (!sessionUser) return false;
     updateLastActivity();
 
-    let recordDetails = `ID ${id}`;
-    try {
-      const cached = await getCacheData<RecordItem>('records_cache');
-      const targetRecord = cached.find(r => r.id === id);
-      if (targetRecord) {
-        recordDetails = `'${targetRecord.file_name}' (${targetRecord.file_type} for ${targetRecord.branch_name}) by ${targetRecord.codename}`;
-      }
-    } catch (cacheErr) {
-      console.error('Failed to read cache for audit log info:', cacheErr);
-    }
     try {
       if (!navigator.onLine) {
         // Check if the record is a pending offline insert
@@ -173,8 +161,7 @@ export const useRecordActions = ({
         const updatedCache = cached.filter(r => r.id !== id);
         await setCacheData('records_cache', updatedCache);
 
-        await fetchRecords(true);
-        await fetchAvailableDates();
+        await Promise.all([fetchRecords(true), fetchAvailableDates()]);
         showToast('success', 'Deleted offline! Data will sync when online.');
         return true;
       }
@@ -191,8 +178,7 @@ export const useRecordActions = ({
       const updatedCache = cached.filter(r => r.id !== id);
       await setCacheData('records_cache', updatedCache);
 
-      await fetchRecords(true);
-      await fetchAvailableDates();
+      await Promise.all([fetchRecords(true), fetchAvailableDates()]);
       showToast('success', 'Record deleted successfully!');
       return true;
     } catch (err) {
@@ -205,6 +191,7 @@ export const useRecordActions = ({
   // Delete multiple records (Bulk Delete)
   const deleteRecords = useCallback(async (ids: string[]) => {
     if (!sessionUser) return false;
+    if (ids.length === 0) return true;
     updateLastActivity();
 
     try {
@@ -225,8 +212,7 @@ export const useRecordActions = ({
       const updatedCache = cached.filter(r => !ids.includes(r.id));
       await setCacheData('records_cache', updatedCache);
 
-      await fetchRecords(true);
-      await fetchAvailableDates();
+      await Promise.all([fetchRecords(true), fetchAvailableDates()]);
       showToast('success', `${ids.length} records deleted successfully!`);
       return true;
     } catch (err) {
@@ -289,10 +275,8 @@ export const useRecordActions = ({
         });
         await setCacheData('records_cache', updatedCache);
 
-        await fetchRecords(true);
-        await fetchAvailableDates();
+        await Promise.all([fetchRecords(true), fetchAvailableDates()]);
         showToast('success', 'Updated offline! Data will sync when online.');
-        setSubmitting(false);
         return true;
       }
 
@@ -303,16 +287,15 @@ export const useRecordActions = ({
 
       if (error) throw error;
 
-      await fetchRecords(true);
-      await fetchAvailableDates();
+      await Promise.all([fetchRecords(true), fetchAvailableDates()]);
       showToast('success', 'Record updated successfully!');
-      setSubmitting(false);
       return true;
     } catch (err) {
       console.error('Error updating record:', err);
       showToast('error', 'Failed to update record: ' + getErrorMessage(err));
-      setSubmitting(false);
       return false;
+    } finally {
+      setSubmitting(false);
     }
   }, [sessionUser, showToast, fetchRecords, fetchAvailableDates, setSubmitting, updateLastActivity]);
 
@@ -374,10 +357,8 @@ export const useRecordActions = ({
         });
         await setCacheData('records_cache', updatedCache);
 
-        await fetchRecords(true);
-        await fetchAvailableDates();
+        await Promise.all([fetchRecords(true), fetchAvailableDates()]);
         showToast('success', `Updated ${recordIds.length} records offline!`);
-        setSubmitting(false);
         return true;
       }
 
@@ -401,18 +382,17 @@ export const useRecordActions = ({
 
       await Promise.all(updatePromises);
 
-      await fetchRecords(true);
-      await fetchAvailableDates();
+      await Promise.all([fetchRecords(true), fetchAvailableDates()]);
       showToast('success', `Successfully saved ${recordIds.length} changes!`);
-      setSubmitting(false);
       return true;
     } catch (err) {
       console.error('Error bulk updating records:', err);
       showToast('error', 'Failed to save changes: ' + (err instanceof Error ? err.message : String(err)));
-      setSubmitting(false);
       return false;
+    } finally {
+      setSubmitting(false);
     }
-  }, [sessionUser, showToast, logActivity, fetchRecords, fetchAvailableDates, setSubmitting, updateLastActivity]);
+  }, [sessionUser, showToast, fetchRecords, fetchAvailableDates, setSubmitting, updateLastActivity]);
 
   return {
     addRecord,

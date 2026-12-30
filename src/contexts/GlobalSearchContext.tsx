@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { SearchCategory } from '@/services/globalSearchService';
 
 interface GlobalSearchContextType {
@@ -43,15 +43,14 @@ export function GlobalSearchProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleSearch = useCallback(() => {
-    setIsSearchOpen((prev) => {
-      if (prev) {
-        setSelectedInitialCategory(undefined);
-        return false;
-      }
+    if (isSearchOpen) {
+      setIsSearchOpen(false);
+      setSelectedInitialCategory(undefined);
+    } else {
       setIsShortcutsHelpOpen(false);
-      return true;
-    });
-  }, []);
+      setIsSearchOpen(true);
+    }
+  }, [isSearchOpen]);
 
   const openShortcutsHelp = useCallback(() => {
     setIsSearchOpen(false);
@@ -63,12 +62,13 @@ export function GlobalSearchProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleShortcutsHelp = useCallback(() => {
-    setIsShortcutsHelpOpen((prev) => {
-      if (prev) return false;
+    if (isShortcutsHelpOpen) {
+      setIsShortcutsHelpOpen(false);
+    } else {
       setIsSearchOpen(false);
-      return true;
-    });
-  }, []);
+      setIsShortcutsHelpOpen(true);
+    }
+  }, [isShortcutsHelpOpen]);
 
   // Centralized keyboard shortcuts listener
   useEffect(() => {
@@ -98,8 +98,8 @@ export function GlobalSearchProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // 3. ?: Open Keyboard Shortcuts modal (Only when outside input, textarea, or contentEditable)
-      if (e.key === '?' && !e.shiftKey === false) { // '?' requires shift on most keyboards, e.key is '?'
+      // 3. ?: Open Keyboard Shortcuts modal (only outside text inputs/editors)
+      if (e.key === '?' && !isCmdOrCtrl && !e.altKey) {
         const target = document.activeElement as HTMLElement | null;
         const isInput =
           target &&
@@ -136,21 +136,35 @@ export function GlobalSearchProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isSearchOpen, isShortcutsHelpOpen, toggleSearch, closeSearch, openShortcutsHelp, closeShortcutsHelp]);
 
+  const contextValue = useMemo(
+    () => ({
+      isSearchOpen,
+      openSearch,
+      closeSearch,
+      toggleSearch,
+      selectedInitialCategory,
+      isShortcutsHelpOpen,
+      openShortcutsHelp,
+      closeShortcutsHelp,
+      toggleShortcutsHelp,
+      isMac,
+    }),
+    [
+      isSearchOpen,
+      openSearch,
+      closeSearch,
+      toggleSearch,
+      selectedInitialCategory,
+      isShortcutsHelpOpen,
+      openShortcutsHelp,
+      closeShortcutsHelp,
+      toggleShortcutsHelp,
+      isMac,
+    ]
+  );
+
   return (
-    <GlobalSearchContext.Provider
-      value={{
-        isSearchOpen,
-        openSearch,
-        closeSearch,
-        toggleSearch,
-        selectedInitialCategory,
-        isShortcutsHelpOpen,
-        openShortcutsHelp,
-        closeShortcutsHelp,
-        toggleShortcutsHelp,
-        isMac,
-      }}
-    >
+    <GlobalSearchContext.Provider value={contextValue}>
       {children}
     </GlobalSearchContext.Provider>
   );

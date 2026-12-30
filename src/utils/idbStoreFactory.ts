@@ -48,11 +48,37 @@ export const createIdbStore = (config: IdbStoreConfig) => {
     fn: (store: IDBObjectStore, resolve: (value: T) => void, reject: (reason?: unknown) => void) => void
   ): Promise<T> => {
     return openDB().then(db => new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction(storeName, mode);
-      transaction.oncomplete = () => db.close();
-      transaction.onerror = () => db.close();
+      let settled = false;
+      const safeResolve = (value: T) => {
+        if (!settled) {
+          settled = true;
+          resolve(value);
+        }
+      };
+      const safeReject = (reason?: unknown) => {
+        if (!settled) {
+          settled = true;
+          reject(reason);
+        }
+      };
 
-      fn(transaction.objectStore(storeName), resolve, reject);
+      try {
+        const transaction = db.transaction(storeName, mode);
+        transaction.oncomplete = () => db.close();
+        transaction.onerror = () => {
+          db.close();
+          safeReject(transaction.error || new Error(`IndexedDB transaction error on ${storeName}`));
+        };
+        transaction.onabort = () => {
+          db.close();
+          safeReject(transaction.error || new Error(`IndexedDB transaction aborted on ${storeName}`));
+        };
+
+        fn(transaction.objectStore(storeName), safeResolve, safeReject);
+      } catch (err) {
+        db.close();
+        safeReject(err);
+      }
     }));
   };
 
@@ -98,25 +124,35 @@ export const createIdbStore = (config: IdbStoreConfig) => {
 
   // Put many items in one transaction, resolving when all complete
   const putMany = <T>(store: IDBObjectStore, data: T[], resolve: () => void, reject: (reason?: unknown) => void) => {
+    if (!data || data.length === 0) {
+      resolve();
+      return;
+    }
     let errorOccurred = false;
     let pendingCount = data.length;
 
-    data.forEach(item => {
+    for (const item of data) {
       if (!item) {
         pendingCount--;
         if (pendingCount === 0 && !errorOccurred) resolve();
+        continue;
+      }
+      try {
+        const request = store.put(item);
+        request.onsuccess = () => {
+          pendingCount--;
+          if (pendingCount === 0 && !errorOccurred) resolve();
+        };
+        request.onerror = () => {
+          errorOccurred = true;
+          reject(request.error);
+        };
+      } catch (err) {
+        errorOccurred = true;
+        reject(err);
         return;
       }
-      const request = store.put(item);
-      request.onsuccess = () => {
-        pendingCount--;
-        if (pendingCount === 0 && !errorOccurred) resolve();
-      };
-      request.onerror = () => {
-        errorOccurred = true;
-        reject(request.error);
-      };
-    });
+    }
   };
 
   // Clear a store then save the given list
@@ -217,26 +253,30 @@ export const createIdbStore = (config: IdbStoreConfig) => {
 
   // Clear every listed store in one transaction
   const clearStores = (storeNames: string[]): Promise<void> => {
+    if (!storeNames || storeNames.length === 0) return Promise.resolve();
     return openDB().then(db => new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(storeNames, 'readwrite');
-      transaction.oncomplete = () => db.close();
-      transaction.onerror = () => db.close();
-
-      let errorOccurred = false;
-      let pendingCount = storeNames.length;
-
-      storeNames.forEach(storeName => {
-        const store = transaction.objectStore(storeName);
-        const request = store.clear();
-        request.onsuccess = () => {
-          pendingCount--;
-          if (pendingCount === 0 && !errorOccurred) resolve();
+      try {
+        const transaction = db.transaction(storeNames, 'readwrite');
+        transaction.oncomplete = () => {
+          db.close();
+          resolve();
         };
-        request.onerror = () => {
-          errorOccurred = true;
-          reject(request.error);
+        transaction.onerror = () => {
+          db.close();
+          reject(transaction.error || new Error('IndexedDB clearStores failed'));
         };
-      });
+        transaction.onabort = () => {
+          db.close();
+          reject(transaction.error || new Error('IndexedDB clearStores aborted'));
+        };
+
+        for (const storeName of storeNames) {
+          transaction.objectStore(storeName).clear();
+        }
+      } catch (err) {
+        db.close();
+        reject(err);
+      }
     }));
   };
 

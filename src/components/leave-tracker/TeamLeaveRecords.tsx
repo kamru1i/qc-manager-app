@@ -67,12 +67,17 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
   });
 
   // Dummy table control states (required by LeavesRecordsTable prop signature)
-  const [filterType, setFilterType] = useState("All");
+  const [filterType, setFilterType] = useState("all");
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedYear, setSelectedYear] = useState(() =>
     new Date().getFullYear().toString(),
+  );
+
+  const profilesById = useMemo(
+    () => new Map(profilesList.map((p) => [p.id, p])),
+    [profilesList],
   );
 
   useAppEvent('filter-leave', ({ search, date }: { search?: string; date?: string }) => {
@@ -96,7 +101,8 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
     if (isAdminRole(profile)) {
       return null; // Admin sees everyone
     }
-    // Supervisor sees members under their team, plus members of teams that delegated to them
+    // Supervisor sees members under their team, per-employee leave-delegated members,
+    // plus members of teams whose supervisor delegated to them
     const delegatedFromSupervisorIds = profilesList
       .filter((p) => p.delegated_supervisor_id === profile.id)
       .map((p) => p.id);
@@ -104,6 +110,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
     const memberIds = profilesList
       .filter(
         (p) =>
+          p.delegated_leave_supervisor_id === profile.id ||
           (p.supervisor_ids && p.supervisor_ids.includes(profile.id)) ||
           (p.supervisor_ids &&
             p.supervisor_ids.some((id) =>
@@ -112,7 +119,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
       )
       .map((p) => p.id);
 
-    return [...memberIds, profile.id];
+    return new Set([...memberIds, profile.id]);
   }, [profile, profilesList]);
 
   // Filter chuti records for the selected date and correct team membership
@@ -123,7 +130,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
 
       // 2. Filter by supervisor's team if not admin
       if (teamUserIds !== null) {
-        return teamUserIds.includes(r.user_id);
+        return teamUserIds.has(r.user_id);
       }
 
       return true;
@@ -141,7 +148,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
       // 2. Search term filter
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase().trim();
-        const staffProfile = profilesList.find((p) => p.id === r.user_id);
+        const staffProfile = profilesById.get(r.user_id);
         const fullName = (
           staffProfile?.full_name ||
           staffProfile?.username ||
@@ -167,7 +174,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
       }
       return true;
     });
-  }, [dailyRecords, filterType, searchTerm, profilesList]);
+  }, [dailyRecords, filterType, searchTerm, profilesById]);
 
   // Group the filteredDailyRecords by supervisor
   const groupedDailyRecords = useMemo(() => {
@@ -175,17 +182,19 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
     if (!isAdminRole(profile)) {
       const groups = [];
 
-      // 1. Supervisor's own team records (including the supervisor themselves)
-      const ownTeamUserIds = [
+      // 1. Supervisor's own team records (including the supervisor themselves and directly leave-delegated staff)
+      const ownTeamUserIds = new Set([
         ...profilesList
           .filter(
-            (p) => p.supervisor_ids && p.supervisor_ids.includes(profile.id),
+            (p) =>
+              p.delegated_leave_supervisor_id === profile.id ||
+              (p.supervisor_ids && p.supervisor_ids.includes(profile.id)),
           )
           .map((p) => p.id),
         profile.id,
-      ];
+      ]);
       const ownRecords = filteredDailyRecords.filter((r) =>
-        ownTeamUserIds.includes(r.user_id),
+        ownTeamUserIds.has(r.user_id),
       );
       const supervisorName = profile.username || "Supervisor";
       groups.push({
@@ -205,11 +214,13 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
       );
 
       sortedDelegating.forEach((sup) => {
-        const teamUserIds = profilesList
-          .filter((p) => p.supervisor_ids && p.supervisor_ids.includes(sup.id))
-          .map((p) => p.id);
+        const delegatedTeamIds = new Set(
+          profilesList
+            .filter((p) => p.supervisor_ids && p.supervisor_ids.includes(sup.id))
+            .map((p) => p.id),
+        );
         const teamRecords = filteredDailyRecords.filter((r) =>
-          teamUserIds.includes(r.user_id),
+          delegatedTeamIds.has(r.user_id),
         );
 
         groups.push({
@@ -239,7 +250,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
 
     sortedSupervisors.forEach((sup) => {
       const teamRecords = filteredDailyRecords.filter((r) => {
-        const staff = profilesList.find((p) => p.id === r.user_id);
+        const staff = profilesById.get(r.user_id);
         return (staff?.supervisor_ids?.includes(sup.id)) || r.user_id === sup.id;
       });
 
@@ -372,19 +383,19 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
   };
 
   const handleResetFilters = () => {
-    setFilterType("All");
+    setFilterType("all");
     setFilterStartDate("");
     setFilterEndDate("");
   };
 
-  const handleExportExcel = (filtered: ChutiRecord[], searchTerm: string) => {
+  const handleExportExcel = (_filtered: ChutiRecord[], _searchTerm: string) => {
     exportHelper.exportDailyLeavesExcel(
       filteredDailyRecords,
       selectedDate,
       profilesList,
       profile,
       () => {},
-      (msg) => alert(msg),
+      (msg) => toast.error(msg),
     );
   };
 
@@ -393,7 +404,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
     if (isAdminRole(profile)) {
       // Export all daily records matching categories and date filters
       targetRecords = dailyRecords.filter((r) => {
-        if (filterType !== "All" && r.leave_type !== filterType) return false;
+        if (filterType && filterType !== "all" && filterType !== "All" && r.leave_type !== filterType) return false;
         if (filterStartDate && new Date(r.date) < new Date(filterStartDate))
           return false;
         if (filterEndDate && new Date(r.date) > new Date(filterEndDate))
@@ -404,7 +415,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
       // Export all accessible records (own team + delegated teams) matching search
       targetRecords = searchTerm.trim()
         ? dailyRecords.filter((r) => {
-            const staffProfile = profilesList.find((p) => p.id === r.user_id);
+            const staffProfile = profilesById.get(r.user_id);
             const fullName =
               staffProfile?.full_name ||
               staffProfile?.username ||
@@ -428,7 +439,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
       profilesList,
       profile,
       () => {},
-      (msg) => alert(msg),
+      (msg) => toast.error(msg),
     );
   };
 
@@ -525,7 +536,7 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
                     <button
                       onContextMenu={handleAccessContextMenu}
                       onClick={() => setShowAccessModal(true)}
-                      className="flex items-center gap-1.5 py-2 px-3.5 bg-emerald-950/40 hover:bg-emerald-900/30 border border-emerald-800/80 text-emerald-400 hover:text-emerald-350 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm"
+                      className="flex items-center gap-1.5 py-2 px-3.5 bg-emerald-950/40 hover:bg-emerald-900/30 border border-emerald-800/80 text-emerald-400 hover:text-emerald-300 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm"
                       title="Right-click for options"
                     >
                       Access: {codename}
@@ -627,9 +638,9 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
                             >
                               <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium hover:brightness-110 transition-all ${
                                 r.leave_type === "Full Leave"
-                                  ? "bg-red-955/50 border border-red-800 text-red-300"
+                                  ? "bg-red-950/50 border border-red-800 text-red-300"
                                   : r.leave_type === "Overtime"
-                                  ? "bg-emerald-955/50 border border-emerald-800 text-emerald-300"
+                                  ? "bg-emerald-950/50 border border-emerald-800 text-emerald-300"
                                   : "bg-blue-955/50 border border-blue-800 text-blue-300"
                               }`}>
                                 {r.leave_type}
@@ -770,9 +781,9 @@ export const TeamLeaveRecords: React.FC<TeamLeaveRecordsProps> = ({
                   setContextMenuPos(null);
                   handleRemoveAccess();
                 }}
-                className="w-full text-left px-3 py-2 text-red-400 hover:bg-theme-card-bg hover:text-red-350 transition-colors cursor-pointer flex items-center gap-2 font-medium"
+                className="w-full text-left px-3 py-2 text-red-400 hover:bg-theme-card-bg hover:text-red-300 transition-colors cursor-pointer flex items-center gap-2 font-medium"
               >
-                <Trash2 className="h-3.5 w-3.5 text-red-405" />
+                <Trash2 className="h-3.5 w-3.5 text-red-400" />
                 Remove Access
               </button>
             </div>

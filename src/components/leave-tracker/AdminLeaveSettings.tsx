@@ -455,7 +455,7 @@ export function AdminLeaveSettings({
                 type="button"
                 onClick={handleAddGovtDate}
                 disabled={submittingGovt}
-                className="py-2 px-4 bg-teal-600 hover:bg-teal-555 text-white rounded-lg transition-all flex items-center justify-center cursor-pointer border border-teal-700 shadow-md font-bold text-xs h-8.5 w-full sm:w-auto shrink-0 gap-1 disabled:opacity-50"
+                className="py-2 px-4 bg-teal-600 hover:bg-teal-500 text-white rounded-lg transition-all flex items-center justify-center cursor-pointer border border-teal-700 shadow-md font-bold text-xs h-8.5 w-full sm:w-auto shrink-0 gap-1 disabled:opacity-50"
               >
                 {submittingGovt ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />

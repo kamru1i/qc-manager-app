@@ -1,11 +1,11 @@
-import { User as SupabaseUser } from '@supabase/supabase-js';
-import { Profile, GovtHolidayResponse } from '../types';
+import { Profile } from '../types';
 import { ChutiRecord } from './offlineSync';
-import { calculateStats } from './dashboardHelpers';
-import { formatDate, escapeHtml } from './formatters';
-import { isTauriApp } from './apiUrlHelper';
+import { escapeHtml } from './formatters';
+import { formatTimeToAMPM } from './businessDateTime';
 import { isAdminRole } from '@/utils/permissionService';
-import { getLatestActionComment, getCleanComment } from './leaveCalculations';
+import { getLatestActionComment } from './leaveCalculations';
+
+export { formatTimeToAMPM, escapeHtml };
 
 // Helper to save file inside Tauri using Save Dialog and FS API
 export const saveTauriFile = async (
@@ -52,8 +52,9 @@ export const printHtml = (
   onSuccess: () => void,
   onError: (msg: string) => void
 ) => {
+  let iframe: HTMLIFrameElement | null = null;
   try {
-    const iframe = document.createElement('iframe');
+    iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
     iframe.style.right = '0';
     iframe.style.bottom = '0';
@@ -64,6 +65,7 @@ export const printHtml = (
 
     const doc = iframe.contentDocument || iframe.contentWindow?.document;
     if (!doc) {
+      iframe.remove();
       onError('Failed to create print document.');
       return;
     }
@@ -72,39 +74,25 @@ export const printHtml = (
     doc.write(htmlContent);
     doc.close();
 
+    const frameRef = iframe;
     // Give it a moment to load and render, then print
     setTimeout(() => {
-      if (iframe.contentWindow) {
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
+      if (frameRef.contentWindow) {
+        frameRef.contentWindow.focus();
+        frameRef.contentWindow.print();
         setTimeout(() => {
-          document.body.removeChild(iframe);
+          frameRef.remove();
         }, 1000);
         onSuccess();
       } else {
+        frameRef.remove();
         onError('Failed to access print window.');
-        document.body.removeChild(iframe);
       }
     }, 600);
   } catch (err) {
+    iframe?.remove();
     console.error('Error during iframe printing:', err);
     onError('Failed to execute print command.');
-  }
-};
-
-// Helper function to format time in HH:MM to 12-hour AM/PM format
-export const formatTimeToAMPM = (timeStr: string | null | undefined): string => {
-  if (!timeStr) return '-';
-  try {
-    const [hoursStr, minutesStr] = timeStr.split(':');
-    const hours = parseInt(hoursStr, 10);
-    const minutes = parseInt(minutesStr, 10);
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    const displayHours = hours % 12 || 12;
-    const displayMinutes = minutes < 10 ? `0${minutes}` : minutes;
-    return `${displayHours}:${displayMinutes} ${ampm}`;
-  } catch {
-    return timeStr;
   }
 };
 
@@ -125,10 +113,15 @@ export const buildTeamWiseTablesHtml = (
     </tr>
   `;
 
+  const profilesById = new Map<string, Profile>();
+  for (const p of profilesList) {
+    profilesById.set(p.id, p);
+  }
+
   const getTableRowsHtml = (records: ChutiRecord[]) => {
     let rowsHtml = '';
     records.forEach(r => {
-      const staffProfile = profilesList.find(p => p.id === r.user_id);
+      const staffProfile = r.user_id ? profilesById.get(r.user_id) : undefined;
       const fullName = staffProfile?.full_name || staffProfile?.username || r.username || '';
       const codename = staffProfile?.username || r.username || '';
       const signInStr = r.leave_type === 'Full Leave' ? '-' : formatTimeToAMPM(r.sign_in_time);
@@ -163,9 +156,9 @@ export const buildTeamWiseTablesHtml = (
     `;
   }
 
-  // Admin logic: group by supervisor, and gather unassigned records
+  // Admin logic: group by supervisor (including admins/superadmins), and gather unassigned records
   const supervisors = profilesList.filter(
-    (p) => p.role === 'supervisor' || p.role === 'admin'
+    (p) => p.role === 'supervisor' || p.role === 'admin' || p.role === 'superadmin'
   );
 
   // Sort supervisors by username/codename
@@ -178,7 +171,7 @@ export const buildTeamWiseTablesHtml = (
 
   sortedSupervisors.forEach(sup => {
     const teamRecords = recordsToExport.filter(r => {
-      const staff = profilesList.find(p => p.id === r.user_id);
+      const staff = r.user_id ? profilesById.get(r.user_id) : undefined;
       return staff?.supervisor_ids?.includes(sup.id);
     });
 

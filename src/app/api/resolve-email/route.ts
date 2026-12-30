@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { getCorsHeaders, RateLimiter } from '@/utils/apiHelpers';
+import { getCorsHeaders, getClientIp, RateLimiter } from '@/utils/apiHelpers';
 
 // Bounded rate limiter: 10 requests per minute per IP
 const rateLimiter = new RateLimiter(60000, 10);
+
+const SERVER_AUTH_OPTIONS = {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+} as const;
 
 export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, {
@@ -16,6 +20,7 @@ export async function POST(request: NextRequest) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
     if (!supabaseUrl || !supabaseServiceKey) {
       console.error('[ResolveEmail] Missing Supabase environment variables.');
@@ -25,11 +30,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabaseServer = createClient(supabaseUrl, supabaseServiceKey);
+    const supabaseServer = createClient(supabaseUrl, supabaseServiceKey, SERVER_AUTH_OPTIONS);
 
-    // Extract the first (client) IP from x-forwarded-for to prevent spoofing
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-               request.headers.get('x-real-ip') || '127.0.0.1';
+    const ip = getClientIp(request);
 
     if (rateLimiter.isLimited(ip)) {
       console.warn(`[ResolveEmail] Rate limit hit for IP: ${ip}`);
@@ -58,8 +61,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Require password in the request body to prevent trivial API abuse
-    // (scripted email scraping). Actual password validation happens client-side
-    // via signInWithPassword. Rate limiter (10/min/IP) is the primary guard.
+    // (scripted email scraping). Rate limiter (10/min/IP) is the primary guard.
     if (!password || typeof password !== 'string') {
       return NextResponse.json(
         { error: 'Password is required' },
@@ -79,11 +81,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate the password server-side before releasing the email to prevent
-    // email enumeration attacks. The client will still call signInWithPassword
-    // to create the actual session, but this ensures only valid credentials
-    // can resolve a username to an email.
-    const { error: signInError } = await supabaseServer.auth.signInWithPassword({
+    // Validate the password server-side using a separate stateless anon client
+    // (never mutating the service_role client or starting refresh timers).
+    const authVerifier = createClient(
+      supabaseUrl,
+      supabaseAnonKey || supabaseServiceKey,
+      SERVER_AUTH_OPTIONS
+    );
+    const { error: signInError } = await authVerifier.auth.signInWithPassword({
       email,
       password,
     });

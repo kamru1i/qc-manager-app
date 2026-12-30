@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense, useCallback } from 'react';
+import { useState, useEffect, Suspense, useCallback, useMemo } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { useAppEventBus, useAppEvent } from '@/contexts/AppEventBusContext';
 
@@ -138,24 +138,23 @@ export default function ChutiDashboard({
 
   const [filterStartDate, setFilterStartDate] = useState(() => {
     if (typeof window !== 'undefined') {
-      const stored = sessionStorage.getItem('filterStartDate');
-      if (stored) {
-        sessionStorage.removeItem('filterStartDate');
-        return stored;
-      }
+      return sessionStorage.getItem('filterStartDate') || '';
     }
     return '';
   });
   const [filterEndDate, setFilterEndDate] = useState(() => {
     if (typeof window !== 'undefined') {
-      const stored = sessionStorage.getItem('filterEndDate');
-      if (stored) {
-        sessionStorage.removeItem('filterEndDate');
-        return stored;
-      }
+      return sessionStorage.getItem('filterEndDate') || '';
     }
     return '';
   });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('filterStartDate');
+      sessionStorage.removeItem('filterEndDate');
+    }
+  }, []);
 
   const [searchQuery, setSearchQueryState] = useState(() => {
     if (typeof window !== 'undefined' && rootSessionUser?.id) {
@@ -422,7 +421,7 @@ export default function ChutiDashboard({
 
       const { error } = await supabase
         .from('dismissed_notifications')
-        .insert(inserts);
+        .upsert(inserts, { onConflict: 'user_id,notification_id', ignoreDuplicates: true });
 
       if (error) throw error;
     } catch (e) {
@@ -646,7 +645,7 @@ export default function ChutiDashboard({
     handleResetFilters,
   } = modalHandlers;
 
-  const contextValue = {
+  const contextValue = useMemo(() => ({
     dashboardData: {
       ...dashboardData,
       handleDismissNotifications
@@ -661,7 +660,18 @@ export default function ChutiDashboard({
     adminStaffOps,
     exportOps,
     modalHandlers
-  };
+  }), [
+    dashboardData,
+    handleDismissNotifications,
+    derivedState,
+    chutiOps,
+    showAdminAddLeaveModal,
+    setShowAdminAddLeaveModal,
+    adjustmentOps,
+    adminStaffOps,
+    exportOps,
+    modalHandlers
+  ]);
 
   // Redirect to login if unauthenticated
   useEffect(() => {

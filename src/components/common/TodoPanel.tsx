@@ -517,7 +517,7 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
     }
   }, [profileId, subTab, fetchAvailableArchivePeriods]);
 
-  // Handle Initial Load and Sub-tab toggle updates
+  // Handle Initial Load, Sub-tab toggle, and Month/Year archive updates
   useEffect(() => {
     if (!profileId) return;
     if (subTab === "daily") {
@@ -530,17 +530,6 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
       fetchArchiveTodos(hasCached);
     }
   }, [subTab, profileId, todayStr, selectedYear, selectedMonth, fetchDailyTodos, fetchArchiveTodos]);
-
-  // Trigger archive fetch on Month or Year dropdown changes
-  useEffect(() => {
-    if (!profileId) return;
-    if (subTab === "all") {
-      const hasCached = _archiveTodosCache.has(
-        `${profileId}_${selectedYear}_${selectedMonth}`,
-      );
-      fetchArchiveTodos(hasCached);
-    }
-  }, [selectedYear, selectedMonth, subTab, profileId, fetchArchiveTodos]);
 
   // Realtime: keep today's list in sync across all open windows via the
   // unified channel (no extra Supabase channels/subscriptions created here).
@@ -833,7 +822,7 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
   };
 
   // Copy Todo Checklist formatted text to Clipboard
-  const handleCopyTodos = () => {
+  const handleCopyTodos = async () => {
     const activeTodos = todos.filter((t) => t.status !== "Idle");
 
     if (activeTodos.length === 0) {
@@ -843,7 +832,7 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
 
     const [yyyy, mm, dd] = todayStr.split("-");
     const formattedDate = `${dd}/${mm}/${yyyy}`;
-    const header = `✅ *Tasks Summery — ${formattedDate}*\n`;
+    const header = `✅ *Tasks Summary — ${formattedDate}*\n`;
 
     const body = activeTodos
       .map((t) => {
@@ -860,18 +849,22 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
       })
       .join("\n");
 
-    navigator.clipboard.writeText(header + body);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(header + body);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Failed to copy tasks to clipboard.");
+    }
   };
 
-  const handleCopyDateTodos = (dateStr: string, list: TodoItem[]) => {
+  const handleCopyDateTodos = async (dateStr: string, list: TodoItem[]) => {
     const parts = dateStr.split("-");
     let formattedDate = dateStr;
     if (parts.length === 3) {
       formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
     }
-    const header = `✅ *Tasks Summery — ${formattedDate}*\n`;
+    const header = `✅ *Tasks Summary — ${formattedDate}*\n`;
 
     const body = list
       .map((t) => {
@@ -888,11 +881,15 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
       })
       .join("\n");
 
-    navigator.clipboard.writeText(header + body);
-    setCopiedDates((prev) => ({ ...prev, [dateStr]: true }));
-    setTimeout(() => {
-      setCopiedDates((prev) => ({ ...prev, [dateStr]: false }));
-    }, 2000);
+    try {
+      await navigator.clipboard.writeText(header + body);
+      setCopiedDates((prev) => ({ ...prev, [dateStr]: true }));
+      setTimeout(() => {
+        setCopiedDates((prev) => ({ ...prev, [dateStr]: false }));
+      }, 2000);
+    } catch {
+      toast.error("Failed to copy tasks to clipboard.");
+    }
   };
 
   // Group historical todos by Date
@@ -1034,7 +1031,7 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
                     <button
                       type="submit"
                       disabled={loading || !newTask.trim()}
-                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 text-center shadow-lg shadow-indigo-650/10"
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 text-center shadow-lg shadow-indigo-600/10"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
@@ -1052,7 +1049,7 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
                       <button
                         type="button"
                         onClick={() => setTodoToDelete("bulk")}
-                        className="p-2 text-rose-500 hover:text-rose-450 hover:bg-theme-card-bg border border-theme-border-muted hover:border-theme-border-input rounded-xl cursor-pointer flex items-center justify-center shrink-0 transition-all"
+                        className="p-2 text-rose-500 hover:text-rose-400 hover:bg-theme-card-bg border border-theme-border-muted hover:border-theme-border-input rounded-xl cursor-pointer flex items-center justify-center shrink-0 transition-all"
                         title={`Delete ${selectedTodoIds.length} selected tasks`}
                       >
                         <Trash2 className="h-4 w-4 text-rose-500 stroke-[2.5]" />
@@ -1844,7 +1841,7 @@ export const TodoPanel: React.FC<TodoPanelProps> = ({ profile }) => {
                 setTodoToDelete(contextMenu.todoId);
                 setContextMenu(null);
               }}
-              className="w-full text-left px-3 py-2 text-xs font-bold text-red-400 hover:text-red-300 hover:bg-red-955/20 rounded-lg transition-all cursor-pointer flex items-center gap-2"
+              className="w-full text-left px-3 py-2 text-xs font-bold text-red-400 hover:text-red-300 hover:bg-red-950/20 rounded-lg transition-all cursor-pointer flex items-center gap-2"
             >
               <Trash2 className="h-3.5 w-3.5 text-red-500 stroke-2" />
               Delete

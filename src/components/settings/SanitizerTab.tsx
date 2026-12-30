@@ -99,7 +99,7 @@ export const SanitizerTab = memo(function SanitizerTab({
                         type="button"
                         disabled={sanitizerSubmitting}
                         onClick={() => handleRemoveSanitizerWord(rule.word)}
-                        className="p-1.5 text-red-400 hover:text-red-300 rounded-lg hover:bg-red-955/30 transition-all cursor-pointer shrink-0"
+                        className="p-1.5 text-red-400 hover:text-red-300 rounded-lg hover:bg-red-950/30 transition-all cursor-pointer shrink-0"
                         title="Delete Rule"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

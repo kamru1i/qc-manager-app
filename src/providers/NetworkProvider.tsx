@@ -1,8 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { NoInternetOverlay } from "@/components/common/NoInternetOverlay";
 import { supabase } from "@/utils/supabase";
+import { isNativeApp } from "@/utils/envHelper";
 
 interface NetworkContextType {
   isOnline: boolean;
@@ -22,34 +23,32 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [isChecking, setIsChecking] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
 
   const checkConnectivity = useCallback(async (): Promise<boolean> => {
     if (typeof window === "undefined") return true;
 
     // 1. Primary browser connectivity check
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setIsOnline(false);
-      setIsChecking(false);
+      if (isMountedRef.current) {
+        setIsOnline(false);
+        setIsChecking(false);
+      }
       return false;
     }
 
-    setIsChecking(true);
+    if (isMountedRef.current) {
+      setIsChecking(true);
+    }
 
-    // Determine platform
-    const isNative =
-      (window as any).__TAURI_INTERNALS__ !== undefined ||
-      window.location.protocol === "tauri:" ||
-      window.location.protocol === "capacitor:" ||
-      window.location.hostname === "tauri.localhost";
-
-    const pingUrl = isNative 
-      ? "https://chuti.bnfcorporate.com/favicon.ico" 
+    const pingUrl = isNativeApp()
+      ? "https://chuti.bnfcorporate.com/favicon.ico"
       : "/favicon.ico";
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
 
+    try {
       // Perform a lightweight GET ping
       const res = await fetch(`${pingUrl}?t=${Date.now()}`, {
         method: "GET",
@@ -57,45 +56,56 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({ child
         signal: controller.signal,
       });
 
-      clearTimeout(timeoutId);
-
       if (res.ok || res.type === "opaque" || res.status === 200 || res.status === 304) {
-        setIsOnline(true);
-        setIsChecking(false);
+        if (isMountedRef.current) {
+          setIsOnline(true);
+          setIsChecking(false);
+        }
         return true;
       }
 
       // If server returned another status, check navigator.onLine as source of truth
       const online = typeof navigator !== "undefined" ? navigator.onLine : true;
-      setIsOnline(online);
-      setIsChecking(false);
+      if (isMountedRef.current) {
+        setIsOnline(online);
+        setIsChecking(false);
+      }
       return online;
     } catch {
       // If ping failed (e.g. adblocker, local webview asset route, or temporary timeout),
       // defer to navigator.onLine so users are not falsely locked out with "No Internet Connection"
       const online = typeof navigator !== "undefined" ? navigator.onLine : true;
-      setIsOnline(online);
-      setIsChecking(false);
+      if (isMountedRef.current) {
+        setIsOnline(online);
+        setIsChecking(false);
+      }
       return online;
+    } finally {
+      clearTimeout(timeoutId);
     }
   }, []);
 
   // Sync state on mount and register listeners
   useEffect(() => {
+    isMountedRef.current = true;
     setMounted(true);
-    
+
     // Defer the initial connectivity ping by 3s so it doesn't compete with
     // the critical auth → profile → session startup waterfall.
     // navigator.onLine provides the initial state until the ping confirms.
-    const initialCheckTimeout = setTimeout(() => checkConnectivity(), 3000);
+    const initialCheckTimeout = setTimeout(() => {
+      void checkConnectivity();
+    }, 3000);
 
     const handleOnline = () => {
       // Re-verify connection to make sure it's not a false online event
-      checkConnectivity();
+      void checkConnectivity();
     };
 
     const handleOffline = () => {
-      setIsOnline(false);
+      if (isMountedRef.current) {
+        setIsOnline(false);
+      }
     };
 
     window.addEventListener("online", handleOnline);
@@ -103,12 +113,13 @@ export const NetworkProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     // Periodic check every 45 seconds — the online/offline listeners above catch
     // most transitions instantly; this interval is just a safety net, and on Tauri
-    // each tick is a network HEAD ping (egress), so keep it infrequent.
+    // each tick is a network ping (egress), so keep it infrequent.
     const intervalId = setInterval(() => {
-      checkConnectivity();
+      void checkConnectivity();
     }, 45000);
 
     return () => {
+      isMountedRef.current = false;
       clearTimeout(initialCheckTimeout);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);

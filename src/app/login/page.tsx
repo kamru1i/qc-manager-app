@@ -24,20 +24,20 @@ export default function LoginPage() {
   const pathname = usePathname();
   const [isNative, setIsNative] = useState(false);
 
-  // Load remembered codename and password on first mount
+  // Load remembered codename on first mount and scrub any legacy plaintext password key
   useEffect(() => {
     try {
+      localStorage.removeItem("saved_login_password");
+      localStorage.removeItem("save_password_enabled");
+
       const isRemembered =
         localStorage.getItem("remember_credentials_enabled") === "true" ||
-        localStorage.getItem("remember_codename_enabled") === "true" ||
-        localStorage.getItem("save_password_enabled") === "true";
+        localStorage.getItem("remember_codename_enabled") === "true";
       const savedCodename = localStorage.getItem("saved_login_codename");
-      const savedPassword = localStorage.getItem("saved_login_password");
 
       if (isRemembered) {
         setRememberCredentials(true);
         if (savedCodename) setEmail(savedCodename);
-        if (savedPassword) setPassword(savedPassword);
         localStorage.setItem("remember_credentials_enabled", "true");
       }
     } catch (e) {
@@ -45,41 +45,43 @@ export default function LoginPage() {
     }
   }, []);
 
-  // Keep remembered credentials in sync
+  // Keep remembered codename in sync
   useEffect(() => {
     if (rememberCredentials) {
       localStorage.setItem("remember_credentials_enabled", "true");
-      if (email) localStorage.setItem("saved_login_codename", email.trim());
-      if (password) localStorage.setItem("saved_login_password", password);
+      const trimmed = email.trim();
+      if (trimmed) {
+        localStorage.setItem("saved_login_codename", trimmed);
+      } else {
+        localStorage.removeItem("saved_login_codename");
+      }
     }
-  }, [rememberCredentials, email, password]);
+  }, [rememberCredentials, email]);
 
   const handleRememberCredentialsToggle = (checked: boolean) => {
     setRememberCredentials(checked);
+    localStorage.removeItem("saved_login_password");
+    localStorage.removeItem("save_password_enabled");
     if (!checked) {
       localStorage.removeItem("remember_credentials_enabled");
       localStorage.removeItem("remember_codename_enabled");
       localStorage.removeItem("saved_login_codename");
-      localStorage.removeItem("saved_login_password");
-      localStorage.removeItem("save_password_enabled");
     } else {
       localStorage.setItem("remember_credentials_enabled", "true");
-      if (email) localStorage.setItem("saved_login_codename", email.trim());
-      if (password) localStorage.setItem("saved_login_password", password);
+      if (email.trim()) localStorage.setItem("saved_login_codename", email.trim());
     }
   };
 
   const saveOrClearCredentials = () => {
+    localStorage.removeItem("saved_login_password");
+    localStorage.removeItem("save_password_enabled");
     if (rememberCredentials) {
       localStorage.setItem("remember_credentials_enabled", "true");
-      if (email) localStorage.setItem("saved_login_codename", email.trim());
-      if (password) localStorage.setItem("saved_login_password", password);
+      if (email.trim()) localStorage.setItem("saved_login_codename", email.trim());
     } else {
       localStorage.removeItem("remember_credentials_enabled");
       localStorage.removeItem("remember_codename_enabled");
       localStorage.removeItem("saved_login_codename");
-      localStorage.removeItem("saved_login_password");
-      localStorage.removeItem("save_password_enabled");
     }
   };
 
@@ -184,19 +186,24 @@ export default function LoginPage() {
 
   // Redirect if already logged in
   useEffect(() => {
+    let active = true;
     const checkUser = async () => {
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
       try {
         const getSessionPromise = supabase.auth.getSession();
-        const timeoutPromise = new Promise<any>((_, reject) =>
-          setTimeout(
-            () => reject(new Error("Supabase session fetch timed out")),
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("SESSION_CHECK_TIMEOUT")),
             4000,
-          ),
-        );
+          );
+        });
         const { data, error: sessionError } = await Promise.race([
           getSessionPromise,
           timeoutPromise,
         ]);
+        if (timeoutId) clearTimeout(timeoutId);
+        if (!active) return;
+
         if (sessionError) {
           if (typeof window !== "undefined") {
             for (const key of Object.keys(localStorage)) {
@@ -211,7 +218,7 @@ export default function LoginPage() {
           } catch (e) {
             console.warn("Failed to clear stale auth session:", e);
           }
-          throw sessionError;
+          return;
         }
 
         const session = data?.session;
@@ -256,23 +263,19 @@ export default function LoginPage() {
           router.push("/");
         }
       } catch (err) {
+        if (timeoutId) clearTimeout(timeoutId);
+        // Do not wipe a valid session merely because slow network timed out getSession()
+        if (err instanceof Error && err.message === "SESSION_CHECK_TIMEOUT") {
+          console.warn("Session check timed out; preserving stored credentials.");
+          return;
+        }
         console.error("Error during checkUser session check:", err);
-        if (typeof window !== "undefined") {
-          for (const key of Object.keys(localStorage)) {
-            if (key.startsWith("sb-")) {
-              localStorage.removeItem(key);
-            }
-          }
-        }
-        try {
-          // Local: only clear this device's stale session
-          await supabase.auth.signOut({ scope: "local" });
-        } catch (e) {
-          console.warn("Failed to clear stale auth session:", e);
-        }
       }
     };
-    checkUser();
+    void checkUser();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -438,6 +441,9 @@ export default function LoginPage() {
         );
         router.push("/");
         router.refresh();
+      } else {
+        setError("Login could not establish a session. Please try again.");
+        setLoading(false);
       }
     } catch {
       setError("An error occurred during login. Please try again.");
@@ -452,7 +458,7 @@ export default function LoginPage() {
       <div className="absolute bottom-[-20%] right-[-20%] w-[60%] h-[60%] rounded-full bg-purple-600/10 blur-[120px] pointer-events-none" />
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md z-10">
-        <h2 className="mt-6 text-center text-3xl font-extrabold tracking-tight text-white bg-clip-text bg-linear-to-r from-blue-400 to-purple-450">
+        <h2 className="mt-6 text-center text-3xl font-extrabold tracking-tight text-transparent bg-clip-text bg-linear-to-r from-blue-400 to-purple-400">
           QC Manager App
         </h2>
         <p className="mt-2 text-center text-sm text-theme-text-muted font-medium">
@@ -464,7 +470,7 @@ export default function LoginPage() {
         <div className="bg-theme-card-bg/50 backdrop-blur-xl border border-theme-border-input/80 py-8 px-4 shadow-2xl rounded-2xl sm:px-10">
           <form className="space-y-6" onSubmit={handleLogin}>
             {error && (
-              <div className="rounded-lg bg-red-955/50 border border-red-800/50 p-4 flex items-start gap-3">
+              <div className="rounded-lg bg-red-950/50 border border-red-800/50 p-4 flex items-start gap-3">
                 <AlertCircle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
                 <div className="text-sm text-red-200 font-medium">{error}</div>
               </div>
@@ -531,7 +537,7 @@ export default function LoginPage() {
                   onChange={(e) => handleRememberCredentialsToggle(e.target.checked)}
                   className="h-4 w-4 rounded border-theme-border-input bg-theme-page-bg/85 text-blue-600 focus:ring-blue-500 focus:ring-offset-0 transition-colors cursor-pointer accent-blue-600"
                 />
-                <span>Remember Codename & Password</span>
+                <span>Remember Codename</span>
               </label>
 
               <button
@@ -542,7 +548,7 @@ export default function LoginPage() {
                   setForgotError("");
                   setForgotUsername("");
                 }}
-                className="text-xs font-semibold text-blue-500 hover:text-blue-450 transition-colors cursor-pointer"
+                className="text-xs font-semibold text-blue-500 hover:text-blue-400 transition-colors cursor-pointer"
               >
                 Forgot Password?
               </button>
@@ -633,7 +639,7 @@ export default function LoginPage() {
               </p>
 
               {forgotError && (
-                <div className="rounded-lg bg-red-955/50 border border-red-800/50 p-3 flex items-start gap-2">
+                <div className="rounded-lg bg-red-950/50 border border-red-800/50 p-3 flex items-start gap-2">
                   <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
                   <div className="text-xs text-red-200 font-medium">
                     {forgotError}

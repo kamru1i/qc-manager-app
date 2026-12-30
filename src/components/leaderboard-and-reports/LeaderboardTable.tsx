@@ -11,7 +11,6 @@ import { LeaderboardRow } from "./LeaderboardRow";
 import { LeaderboardSkeleton } from "@/components/common/skeleton/LeaderboardSkeleton";
 import { downloadCSVRows } from "@/utils/quotesDashboardHelpers";
 import { CustomSelect } from "@/components/common/CustomSelect";
-import { supabase } from "@/utils/supabase";
 import { isAdminRole, isFeatureEnabled } from '@/utils/permissionService';
 import { getGlobalSettingsFromProfile } from '@/utils/dashboardHelpers';
 

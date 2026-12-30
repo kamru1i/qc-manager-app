@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -127,6 +127,11 @@ export function QuotationMistakesPanel({
   } | null>(null);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+    setIsSelectionMode(false);
+  }, [currentPage, searchQuery, selectedBranch, selectedYear, selectedMonth, selectedDate]);
 
   const showActionColumn = isSelectionMode;
 
@@ -712,7 +717,7 @@ export function QuotationMistakesPanel({
             </button>
             <button
               onClick={() => handleOpenDelete(contextMenu.record)}
-              className="w-full text-left px-3 py-2 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-955/20 rounded-lg transition-all cursor-pointer flex items-center gap-2"
+              className="w-full text-left px-3 py-2 text-xs font-semibold text-red-400 hover:text-red-300 hover:bg-red-950/20 rounded-lg transition-all cursor-pointer flex items-center gap-2"
             >
               <Trash2 className="h-3.5 w-3.5 text-red-500 stroke-2" />
               Delete

@@ -84,18 +84,17 @@ export function RealtimeProvider({ children, sessionUser, profile }: RealtimePro
     []
   );
 
+  const isApprover = Boolean(profile && (isAdminRole(profile) || profile.role === 'supervisor'));
+  const isHolidayAdmin = Boolean(profile && isAdminRole(profile));
+  const isSuperAdmin = profile?.role === 'superadmin';
+  const hasTodoAccess = Boolean(profile && canAccessModule(profile, null, 'todo'));
+  const hasChutiAccess = Boolean(profile && canAccessModule(profile, null, 'leave'));
+  const hasQuotesAccess = Boolean(profile && canAccessModule(profile, null, 'quotes'));
+  const channelNonceRef = useRef(0);
+
   // Create the single unified channel
   useEffect(() => {
     if (!sessionUser?.id || !profile) return;
-
-    const isApprover = isAdminRole(profile) || profile.role === 'supervisor';
-    const isHolidayAdmin = isAdminRole(profile);
-    // Todos are superadmin-only — skip the listener entirely for everyone else
-    // so the extra postgres_changes subscription adds zero cost fleet-wide.
-    const hasTodoAccess = canAccessModule(profile, null, 'todo');
-    const hasChutiAccess = canAccessModule(profile, null, 'leave');
-    const hasQuotesAccess = canAccessModule(profile, null, 'quotes');
-
 
     let active = true;
     let resubscribeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -118,7 +117,8 @@ export function RealtimeProvider({ children, sessionUser, profile }: RealtimePro
       // Per-instance staleness: our own removeChannel fires CLOSED
       // synchronously, which must not be mistaken for a server-side close.
       let stale = false;
-      const channel = supabase.channel(`realtime-unified-${sessionUser.id}`);
+      const nonce = ++channelNonceRef.current;
+      const channel = supabase.channel(`realtime-unified-${sessionUser.id}-${nonce}`);
 
       // Profiles keep role/workspace revocation and shared settings current.
       channel.on(
@@ -248,6 +248,7 @@ export function RealtimeProvider({ children, sessionUser, profile }: RealtimePro
           event: '*',
           schema: 'public',
           table: 'todo_access',
+          ...(isSuperAdmin ? {} : { filter: `user_id=eq.${sessionUser.id}` }),
         },
         (payload) => {
           dispatch('todo_access', payload as unknown as RealtimePayload);
@@ -293,7 +294,7 @@ export function RealtimeProvider({ children, sessionUser, profile }: RealtimePro
 
       disposeChannel = () => {
         stale = true;
-        supabase.removeChannel(channel);
+        void supabase.removeChannel(channel);
       };
     };
 
@@ -304,9 +305,9 @@ export function RealtimeProvider({ children, sessionUser, profile }: RealtimePro
       if (resubscribeTimer) clearTimeout(resubscribeTimer);
       disposeChannel?.();
     };
-    // Only re-create when user identity or role changes — not on every render.
+    // Only re-create when user identity or effective subscription permissions change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionUser?.id, profile?.role, profile?.has_chuti_access, profile?.has_quotes_access, profile?.has_todo_access]);
+  }, [sessionUser?.id, isApprover, isHolidayAdmin, isSuperAdmin, hasChutiAccess, hasQuotesAccess, hasTodoAccess, emit]);
 
   const value = React.useMemo(() => ({ registerHandler }), [registerHandler]);
 

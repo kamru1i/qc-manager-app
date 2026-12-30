@@ -43,6 +43,11 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
 
   useEffect(() => {
     setMounted(true);
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
   }, []);
 
   const updatePosition = useCallback(() => {
@@ -201,10 +206,12 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
+        if (options.length === 0) return;
         setHighlightedIndex((prev) => (prev + 1) % options.length);
         break;
       case 'ArrowUp':
         e.preventDefault();
+        if (options.length === 0) return;
         setHighlightedIndex((prev) => (prev - 1 + options.length) % options.length);
         break;
       case 'Enter':
@@ -227,6 +234,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const dropdownContent = isOpen && mounted && typeof document !== 'undefined' ? (
     <div
       ref={dropdownRef}
+      role="listbox"
       style={{ ...portalStyles, overscrollBehavior: 'contain' }}
       className={`bg-theme-card-bg border border-theme-border-input rounded-xl shadow-2xl py-1 max-h-64 overflow-y-auto custom-scrollbar ${
         openUpward
@@ -245,6 +253,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
               itemRefs.current[idx] = el;
             }}
             type="button"
+            role="option"
+            aria-selected={isSelected}
             onClick={() => {
               onChange(option.value);
               setIsOpen(false);
@@ -252,7 +262,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             onMouseEnter={() => setHighlightedIndex(idx)}
             className={`w-full text-left px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer select-none ${
               isSelected
-                ? 'bg-indigo-650/15 text-indigo-400'
+                ? 'bg-indigo-600/15 text-indigo-400'
                 : isHighlighted
                 ? 'bg-theme-border-input text-theme-text-inverse'
                 : 'text-theme-text-secondary hover:text-theme-text-inverse'
@@ -274,6 +284,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       <button
         type="button"
         disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
         onClick={handleToggle}
         className={buttonClassName || "w-full flex items-center justify-between gap-2 bg-theme-card-bg border border-theme-border-input text-theme-text-primary rounded-lg px-3 py-1.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 cursor-pointer font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed text-left min-h-[32px] select-none"}
       >

@@ -64,7 +64,7 @@ export const TimeInput: React.FC<TimeInputProps> = ({
             <span />
           )}
           {showAmPmBadge && value ? (
-            <span className="text-[10px] font-bold text-blue-450 tracking-wider font-mono">
+            <span className="text-[10px] font-bold text-blue-400 tracking-wider font-mono">
               {headerBadgeTime}
             </span>
           ) : null}

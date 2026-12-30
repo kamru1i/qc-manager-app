@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback, ReactNode, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, ReactNode, useEffect, useRef, useMemo } from 'react';
 import { EntityDrawerRequest } from '@/types/entityDrawer';
 import { useAppEvent } from './AppEventBusContext';
 import { recordRecentItem, RecentItemInput } from '@/services/recentItemsService';
@@ -108,9 +108,14 @@ export function EntityDrawerProvider({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeRequest, setActiveRequest] = useState<EntityDrawerRequest | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const openEntityDrawer = useCallback(
     (request: EntityDrawerRequest) => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
       setActiveRequest(request);
       setIsOpen(true);
 
@@ -125,10 +130,22 @@ export function EntityDrawerProvider({
 
   const closeEntityDrawer = useCallback(() => {
     setIsOpen(false);
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+    }
     // Keep activeRequest momentarily for exit animation transition
-    setTimeout(() => {
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
       setActiveRequest(null);
     }, 250);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+      }
+    };
   }, []);
 
   // Listen to AppEventBus events
@@ -160,15 +177,18 @@ export function EntityDrawerProvider({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, closeEntityDrawer]);
 
+  const contextValue = useMemo(
+    () => ({
+      isOpen,
+      activeRequest,
+      openEntityDrawer,
+      closeEntityDrawer,
+    }),
+    [isOpen, activeRequest, openEntityDrawer, closeEntityDrawer]
+  );
+
   return (
-    <EntityDrawerContext.Provider
-      value={{
-        isOpen,
-        activeRequest,
-        openEntityDrawer,
-        closeEntityDrawer,
-      }}
-    >
+    <EntityDrawerContext.Provider value={contextValue}>
       {children}
     </EntityDrawerContext.Provider>
   );

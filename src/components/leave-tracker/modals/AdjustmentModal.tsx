@@ -7,7 +7,7 @@ import { calculateStats, GlobalSettings, parseIntervalToMinutes, formatDuration,
 import { formatDate } from '@/utils/quotesDashboardHelpers';
 import { CustomSelect } from '@/components/common/CustomSelect';
 import { Modal } from '@/components/common/Modal';
-import { Profile } from '@/types';
+import { Profile, GovtHolidayResponse } from '@/types';
 import { toast } from 'sonner';
 
 interface AdjustmentModalProps {
@@ -28,7 +28,7 @@ interface AdjustmentModalProps {
     generalDetails?: string | null
   ) => void;
   records: ChutiRecord[];
-  holidayResponses: any[];
+  holidayResponses: GovtHolidayResponse[];
   globalSettings: GlobalSettings;
   submitting?: boolean;
   targetProfile?: Profile | null;
@@ -68,7 +68,9 @@ export function AdjustmentModal({
     new Date().getFullYear().toString()
   );
 
-  // Reset selected category and adjustment state when opening the modal
+  const adjustmentRecordId = adjustmentRecord?.id ?? null;
+
+  // Reset selected category and adjustment state only when opening modal or switching target record
   useEffect(() => {
     if (showAdjustmentModal) {
       setSelectedCategory('General Adjustment');
@@ -80,7 +82,7 @@ export function AdjustmentModal({
       setSelectedSalaryMonth(new Date().toLocaleString('en-US', { month: 'long' }));
       setSelectedSalaryYear(new Date().getFullYear().toString());
     }
-  }, [showAdjustmentModal, adjustmentRecord, setAdjustmentType, setPartialAdjustmentTime]);
+  }, [showAdjustmentModal, adjustmentRecordId, setAdjustmentType, setPartialAdjustmentTime]);
 
   const selectedYear = adjustmentRecord?.date ? adjustmentRecord.date.substring(0, 4) : new Date().getFullYear().toString();
   const approvedRecords = useMemo(() => {
@@ -94,7 +96,7 @@ export function AdjustmentModal({
   const isReserveAllowed = isAdmin || (targetProfile ? targetProfile.allow_reserve !== false : true);
 
   const reservedCount = isReserveAllowed
-    ? holidayResponses.filter((r: any) => r.user_id === adjustmentRecord?.user_id && r.response === 'reserve').length
+    ? holidayResponses.filter((r) => r.user_id === adjustmentRecord?.user_id && r.response === 'reserve').length
     : 0;
   const govtHolidayRemaining = Math.max(0, reservedCount - (stats.govtHolidaysTaken ?? 0));
 
@@ -102,7 +104,7 @@ export function AdjustmentModal({
   const userReserveResponses = useMemo(() => {
     if (!adjustmentRecord) return [];
     return (holidayResponses || []).filter(
-      (hr: any) => hr.user_id === adjustmentRecord.user_id && hr.response === 'reserve'
+      (hr) => hr.user_id === adjustmentRecord.user_id && hr.response === 'reserve'
     );
   }, [holidayResponses, adjustmentRecord]);
 
@@ -122,7 +124,7 @@ export function AdjustmentModal({
   // Available reserve holidays
   const availableReserveHolidays = useMemo(() => {
     const list: Array<{ date: string; name: string }> = [];
-    userReserveResponses.forEach((hr: any) => {
+    userReserveResponses.forEach((hr) => {
       const key = `${hr.holiday_date} — ${hr.holiday_name}`;
       if (!consumedHolidayKeys.has(key)) {
         list.push({
@@ -193,12 +195,16 @@ export function AdjustmentModal({
       );
 
   const monthOptions = useMemo(() => MONTH_NAMES.map(m => ({ value: m, label: m })), []);
-  const yearOptions = useMemo(() => [
-    { value: '2024', label: '2024' },
-    { value: '2025', label: '2025' },
-    { value: '2026', label: '2026' },
-    { value: '2027', label: '2027' },
-  ], []);
+  const yearOptions = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const startYear = Math.min(2024, currentYear - 2);
+    const endYear = currentYear + 1;
+    const opts: Array<{ value: string; label: string }> = [];
+    for (let y = startYear; y <= endYear; y++) {
+      opts.push({ value: String(y), label: String(y) });
+    }
+    return opts;
+  }, []);
 
   const handleConfirm = () => {
     if (selectedCategory === 'Govt Holiday') {
@@ -485,7 +491,7 @@ export function AdjustmentModal({
                       onClick={() => setSelectedCategory('Govt Holiday')}
                       className={`flex items-center justify-between p-3 rounded-xl border text-left cursor-pointer transition-all ${
                         selectedCategory === 'Govt Holiday'
-                          ? 'bg-teal-955/20 border-teal-500/80 shadow-[0_0_12px_rgba(20,184,166,0.15)]'
+                          ? 'bg-teal-950/20 border-teal-500/80 shadow-[0_0_12px_rgba(20,184,166,0.15)]'
                           : 'bg-theme-page-bg/20 border-theme-border-muted hover:bg-theme-border-muted/40 hover:border-theme-border-input'
                       }`}
                     >
@@ -574,7 +580,7 @@ export function AdjustmentModal({
 
               {/* Govt Holiday Specific Selection */}
               {selectedCategory === 'Govt Holiday' && (
-                <div className="space-y-2 p-3 bg-teal-955/20 border border-teal-500/40 rounded-xl">
+                <div className="space-y-2 p-3 bg-teal-950/20 border border-teal-500/40 rounded-xl">
                   <label className="block text-[11px] font-semibold text-teal-300 uppercase tracking-wider">
                     Select Government Holiday Reserve
                   </label>
@@ -876,7 +882,7 @@ export function AdjustmentModal({
                       onClick={() => setSelectedCategory('Govt Holiday')}
                       className={`flex items-center justify-between p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
                         selectedCategory === 'Govt Holiday'
-                          ? 'bg-teal-955/20 border-teal-500/80 shadow-[0_0_12px_rgba(20,184,166,0.15)]'
+                          ? 'bg-teal-950/20 border-teal-500/80 shadow-[0_0_12px_rgba(20,184,166,0.15)]'
                           : 'bg-theme-page-bg/20 border-theme-border-muted hover:bg-theme-border-muted/40 hover:border-theme-border-input'
                       }`}
                     >
@@ -985,7 +991,7 @@ export function AdjustmentModal({
 
               {/* Govt Holiday Specific Selection */}
               {selectedCategory === 'Govt Holiday' && (
-                <div className="space-y-2 p-3 bg-teal-955/20 border border-teal-500/40 rounded-xl">
+                <div className="space-y-2 p-3 bg-teal-950/20 border border-teal-500/40 rounded-xl">
                   <label className="block text-[11px] font-semibold text-teal-300 uppercase tracking-wider">
                     Select Government Holiday Reserve
                   </label>

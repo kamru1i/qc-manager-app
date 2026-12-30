@@ -596,12 +596,15 @@ export const useAdminStaffOperations = ({
     }
     setUpdatingCredentials(true);
     try {
-      const { error } = await supabase.rpc('admin_update_user_credentials', {
+      const { data, error } = await supabase.rpc('admin_update_user_credentials', {
         p_user_id: credTargetUserId,
         p_new_username: credNewUsername || null,
         p_new_password: credNewPassword || null,
       });
       if (error) throw error;
+      if (data && typeof data === 'object' && 'success' in data && (data as { success?: boolean; error?: string }).success === false) {
+        throw new Error((data as { error?: string }).error || 'Failed to update credentials');
+      }
 
       setMessage({ type: 'success', text: 'Credentials successfully updated!' });
       setShowCredentialsModal(false);
@@ -626,10 +629,13 @@ export const useAdminStaffOperations = ({
     }
     setDeletingUser(true);
     try {
-      const { error } = await supabase.rpc('delete_user_by_id', {
+      const { data, error } = await supabase.rpc('delete_user_by_id', {
         p_user_id: deleteTargetUser.id,
       });
       if (error) throw error;
+      if (data && typeof data === 'object' && 'success' in data && (data as { success?: boolean; error?: string }).success === false) {
+        throw new Error((data as { error?: string }).error || 'Failed to delete user');
+      }
 
       setMessage({ type: 'success', text: `Staff "${deleteTargetUser.full_name || deleteTargetUser.username}" successfully deleted!` });
       setShowDeleteUserModal(false);
@@ -656,8 +662,8 @@ export const useAdminStaffOperations = ({
 
         updates = {
           full_name: targetProfile.requested_full_name || targetProfile.full_name,
-          working_hours: targetProfile.requested_working_hours || targetProfile.working_hours,
-          break_time: targetProfile.requested_break_time || targetProfile.break_time,
+          working_hours: targetProfile.requested_working_hours ?? targetProfile.working_hours,
+          break_time: targetProfile.requested_break_time ?? targetProfile.break_time,
           job_role: targetProfile.requested_job_role || targetProfile.job_role,
           default_sign_in: targetProfile.requested_default_sign_in || targetProfile.default_sign_in,
           default_sign_out: targetProfile.requested_default_sign_out || targetProfile.default_sign_out,
@@ -681,19 +687,12 @@ export const useAdminStaffOperations = ({
         };
       }
 
-      const targetProfile = profilesList.find(p => p.id === profileId);
-      const targetName = targetProfile ? `${targetProfile.username}` : `ID ${profileId}`;
-
       const { error } = await supabase
         .from('profiles')
         .update(updates)
         .eq('id', profileId);
 
       if (error) throw error;
-
-
-
-
 
       const updateLocalState = () => {
         setProfilesList(prev => prev.map(p => {
@@ -702,8 +701,8 @@ export const useAdminStaffOperations = ({
               ...p,
               ...(approve ? {
                 full_name: p.requested_full_name || p.full_name,
-                working_hours: p.requested_working_hours || p.working_hours,
-                break_time: p.requested_break_time || p.break_time,
+                working_hours: p.requested_working_hours ?? p.working_hours,
+                break_time: p.requested_break_time ?? p.break_time,
                 job_role: p.requested_job_role || p.job_role,
                 default_sign_in: p.requested_default_sign_in || p.default_sign_in,
                 default_sign_out: p.requested_default_sign_out || p.default_sign_out,
@@ -727,8 +726,8 @@ export const useAdminStaffOperations = ({
               ...prev,
               ...(approve ? {
                 full_name: prev.requested_full_name || prev.full_name,
-                working_hours: prev.requested_working_hours || prev.working_hours,
-                break_time: prev.requested_break_time || prev.break_time,
+                working_hours: prev.requested_working_hours ?? prev.working_hours,
+                break_time: prev.requested_break_time ?? prev.break_time,
                 job_role: prev.requested_job_role || prev.job_role,
                 default_sign_in: prev.requested_default_sign_in || prev.default_sign_in,
                 default_sign_out: prev.requested_default_sign_out || prev.default_sign_out,
@@ -784,8 +783,6 @@ export const useAdminStaffOperations = ({
         p_approve: approve,
       } as any);
       if (rpcError) throw rpcError;
-
-
 
       const updateLocalState = () => {
         setProfilesList(prev => prev.map(p => {
@@ -866,7 +863,10 @@ export const useAdminStaffOperations = ({
             `Enter '2' for: Reserved Govt Holiday`,
             "1"
           );
-          if (choice === '2') {
+          if (choice === null) {
+            return;
+          }
+          if (choice.trim() === '2') {
             adjustCategory = 'Govt Holiday';
           }
         }

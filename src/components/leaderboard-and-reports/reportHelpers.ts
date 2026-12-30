@@ -84,7 +84,7 @@ export const getCategoryColor = (name: string) => {
     case 'Review':
       return 'from-pink-600 to-pink-400 border-pink-500/25 bg-pink-500';
     case 'Review Van':
-      return 'from-rose-600 to-rose-450 border-rose-500/25 bg-rose-500';
+      return 'from-rose-600 to-rose-400 border-rose-500/25 bg-rose-500';
     case 'Review Bike':
       return 'from-fuchsia-600 to-fuchsia-400 border-fuchsia-500/25 bg-fuchsia-500';
     case 'Individual Review':
@@ -98,7 +98,7 @@ export const getCategoryColor = (name: string) => {
     case 'Sale':
       return 'from-emerald-600 to-emerald-400 border-emerald-500/25 bg-emerald-500';
     default:
-      return 'from-slate-650 to-slate-450 border-slate-500/25 bg-slate-500';
+      return 'from-slate-600 to-slate-450 border-slate-500/25 bg-slate-500';
   }
 };
 

@@ -82,15 +82,22 @@ export function GlobalSearchModal({ sessionUser, profile, onNavigateTab }: Globa
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const wasOpenRef = useRef(false);
 
-  // Focus input & reload recent items when opened
+  // Focus input & reload recent items when opened (only reset query on false -> true transition)
   useEffect(() => {
     if (isSearchOpen) {
-      setQuery('');
-      setActiveCategory('all');
-      setSelectedIndex(0);
       setRecentItems(getRecentItems(sessionUser?.id, profile, sessionUser));
-      setTimeout(() => inputRef.current?.focus(), 50);
+      if (!wasOpenRef.current) {
+        setQuery('');
+        setActiveCategory('all');
+        setSelectedIndex(0);
+        const focusTimer = setTimeout(() => inputRef.current?.focus(), 50);
+        wasOpenRef.current = true;
+        return () => clearTimeout(focusTimer);
+      }
+    } else {
+      wasOpenRef.current = false;
     }
   }, [isSearchOpen, sessionUser, profile]);
 
@@ -474,10 +481,12 @@ export function GlobalSearchModal({ sessionUser, profile, onNavigateTab }: Globa
             metadata: { search: lc?.login_id || item.title },
           });
           if (lc?.code) {
-            try {
-              navigator.clipboard.writeText(lc.code);
-              toast.success(`Copied code: ${lc.code} (${lc.login_id})`);
-            } catch {}
+            if (navigator.clipboard?.writeText) {
+              navigator.clipboard.writeText(lc.code).then(
+                () => toast.success(`Copied code: ${lc.code} (${lc.login_id})`),
+                () => toast.error('Failed to copy code to clipboard')
+              );
+            }
           }
           onNavigateTab('quotes', 'login_codes');
           setTimeout(() => {
@@ -508,12 +517,15 @@ export function GlobalSearchModal({ sessionUser, profile, onNavigateTab }: Globa
 
   // Key navigation inside search modal
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    const activeItemsLength = query.trim() === '' ? recentItems.length : visibleItems.length;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev < visibleItems.length - 1 ? prev + 1 : 0));
+      if (activeItemsLength === 0) return;
+      setSelectedIndex((prev) => (prev < activeItemsLength - 1 ? prev + 1 : 0));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev > 0 ? prev - 1 : visibleItems.length - 1));
+      if (activeItemsLength === 0) return;
+      setSelectedIndex((prev) => (prev > 0 ? prev - 1 : activeItemsLength - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (query.trim() === '') {

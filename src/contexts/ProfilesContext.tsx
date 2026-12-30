@@ -129,6 +129,7 @@ export function ProfilesProvider({ children, sessionUser, profile }: ProfilesPro
 
     (async () => {
       if (loadedUserIdRef.current !== sessionUserId) {
+        loadedUserIdRef.current = sessionUserId;
         try {
           const cached = (await getCacheData('profiles_cache')) as Profile[];
           if (active && cached.length > 0) {
@@ -151,7 +152,6 @@ export function ProfilesProvider({ children, sessionUser, profile }: ProfilesPro
         } catch {
           // no cache — network fetch below covers it
         }
-        loadedUserIdRef.current = sessionUserId;
       }
 
       if (typeof window === 'undefined' || navigator.onLine) {

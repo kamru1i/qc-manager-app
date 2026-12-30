@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { getCorsHeaders, RateLimiter } from '@/utils/apiHelpers';
+import { getCorsHeaders, getClientIp, RateLimiter } from '@/utils/apiHelpers';
 
 // Rate limiter: 5 requests per minute per IP (unauthenticated endpoint)
 const rateLimiter = new RateLimiter(60000, 5);
@@ -25,11 +25,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabaseServer = createClient(supabaseUrl, supabaseServiceKey);
+    const supabaseServer = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
 
-    // Rate limiting — extract the first (client) IP to prevent spoofing via forged headers
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-               request.headers.get('x-real-ip') || '127.0.0.1';
+    const ip = getClientIp(request);
     if (rateLimiter.isLimited(ip)) {
       console.warn(`[ForgotPassword] Rate limit hit for IP: ${ip}`);
       return NextResponse.json(

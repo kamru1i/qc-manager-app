@@ -355,12 +355,13 @@ export const formatDuration = (totalMinutes: number) => {
 };
 
 export const formatDaysAndHours = (daysVal: number, workingHours: number = 9.5): string => {
-  const totalMins = Math.round(daysVal * workingHours * 60);
+  const safeWorkingHours = workingHours > 0 ? workingHours : 9.5;
+  const totalMins = Math.round(daysVal * safeWorkingHours * 60);
   if (totalMins === 0) return '0 days';
   const isNegative = totalMins < 0;
   const absMins = Math.abs(totalMins);
   
-  const minutesPerDay = Math.round(workingHours * 60);
+  const minutesPerDay = Math.max(1, Math.round(safeWorkingHours * 60));
   const wholeDays = Math.floor(absMins / minutesPerDay);
   const remainingMins = absMins % minutesPerDay;
   const hours = Math.floor(remainingMins / 60);
@@ -386,12 +387,15 @@ export const parseIntervalToMinutes = (intervalStr: string | null | undefined) =
   if (parts.length >= 2) {
     const h = Number(parts[0]);
     const m = Number(parts[1]);
+    if (Number.isNaN(h) || Number.isNaN(m)) return 0;
     return h * 60 + m;
   }
   return 0;
 };
 
 export const calculateStats = (records: ChutiRecord[], workingHours: number = 9.5) => {
+  const safeWorkingHours = workingHours > 0 ? workingHours : 9.5;
+  const minutesPerWorkday = safeWorkingHours * 60;
   let totalShortMinutes = 0;
   let totalOvertimeMinutes = 0;
   let totalFullLeaves = 0;
@@ -449,8 +453,6 @@ export const calculateStats = (records: ChutiRecord[], workingHours: number = 9.
           let govtAdjMins = 0;
           let eidFitrAdjMins = 0;
           let eidAdhaAdjMins = 0;
-          let salaryAdjMins = 0;
-          let generalAdjMins = 0;
           let officeLeaveAdjMins = 0;
           let totalAdjMins = 0;
 
@@ -463,9 +465,7 @@ export const calculateStats = (records: ChutiRecord[], workingHours: number = 9.
               else if (adj.source === 'Govt Holiday') govtAdjMins += amt;
               else if (adj.source === 'Eid-ul-Fitr') eidFitrAdjMins += amt;
               else if (adj.source === 'Eid-ul-Adha') eidAdhaAdjMins += amt;
-              else if (adj.source === 'Salary') salaryAdjMins += amt;
               else if (adj.source === 'Office Leave') officeLeaveAdjMins += amt;
-              else if (adj.source === 'General Adjustment') generalAdjMins += amt;
             }
           } else if (r.adjustment) {
             totalAdjMins = originalMins;
@@ -481,10 +481,9 @@ export const calculateStats = (records: ChutiRecord[], workingHours: number = 9.
             else if (isEidFitrShort) eidFitrAdjMins = originalMins;
             else if (isEidAdhaShort) eidAdhaAdjMins = originalMins;
             else if (isGovtHolidayShort) govtAdjMins = originalMins;
-            else if (isSalaryShort) salaryAdjMins = originalMins;
-            else if (isGeneralShort) generalAdjMins = originalMins;
-            else if (isOvertimeShort) otAdjMins = originalMins;
-            else generalAdjMins = originalMins; // Strict safeguard: never deduct Overtime unless explicitly specified!
+            else if (isSalaryShort || isGeneralShort) {
+              // Salary and General Adjustment do not deduct from leave reserves or overtime
+            } else if (isOvertimeShort) otAdjMins = originalMins;
           } else if (r.adjusted_hour) {
             const adjMins = parseIntervalToMinutes(r.adjusted_hour);
             totalAdjMins = adjMins;
@@ -495,13 +494,12 @@ export const calculateStats = (records: ChutiRecord[], workingHours: number = 9.
             const isEidAdhaShort = r.reserve_holiday === "Eid-ul-Adha" || r.comment?.includes("Eid-ul-Adha") || false;
             const isOvertimeShort = r.reserve_holiday === "Overtime" || r.comment?.toLowerCase().includes("overtime") || false;
 
-            if (isSalaryShort) salaryAdjMins = adjMins;
-            else if (isGeneralShort) generalAdjMins = adjMins;
-            else if (isGovtHolidayShort) govtAdjMins = adjMins;
+            if (isSalaryShort || isGeneralShort) {
+              // Salary and General Adjustment do not deduct from leave reserves or overtime
+            } else if (isGovtHolidayShort) govtAdjMins = adjMins;
             else if (isEidFitrShort) eidFitrAdjMins = adjMins;
             else if (isEidAdhaShort) eidAdhaAdjMins = adjMins;
             else if (isOvertimeShort) otAdjMins = adjMins;
-            else generalAdjMins = adjMins;
           }
 
           const remainingMins = r.adjustment ? 0 : Math.max(0, originalMins - totalAdjMins);
@@ -510,14 +508,14 @@ export const calculateStats = (records: ChutiRecord[], workingHours: number = 9.
           totalOvertimeMinutes -= isNegative ? -otAdjMins : otAdjMins;
 
           // Reserves deduction
-          if (govtAdjMins > 0) govtHolidaysTaken += (isNegative ? -govtAdjMins : govtAdjMins) / (workingHours * 60);
-          if (eidFitrAdjMins > 0) eidFitrTaken += (isNegative ? -eidFitrAdjMins : eidFitrAdjMins) / (workingHours * 60);
-          if (eidAdhaAdjMins > 0) eidAdhaTaken += (isNegative ? -eidAdhaAdjMins : eidAdhaAdjMins) / (workingHours * 60);
-          if (officeLeaveAdjMins > 0) officeLeavesTaken += (isNegative ? -officeLeaveAdjMins : officeLeaveAdjMins) / (workingHours * 60);
+          if (govtAdjMins > 0) govtHolidaysTaken += (isNegative ? -govtAdjMins : govtAdjMins) / minutesPerWorkday;
+          if (eidFitrAdjMins > 0) eidFitrTaken += (isNegative ? -eidFitrAdjMins : eidFitrAdjMins) / minutesPerWorkday;
+          if (eidAdhaAdjMins > 0) eidAdhaTaken += (isNegative ? -eidAdhaAdjMins : eidAdhaAdjMins) / minutesPerWorkday;
+          if (officeLeaveAdjMins > 0) officeLeavesTaken += (isNegative ? -officeLeaveAdjMins : officeLeaveAdjMins) / minutesPerWorkday;
 
           // Remaining unadjusted Short Leave counts against Office Leave and totalShortMinutes
           if (remainingMins > 0) {
-            officeLeavesTaken += (isNegative ? -remainingMins : remainingMins) / (workingHours * 60);
+            officeLeavesTaken += (isNegative ? -remainingMins : remainingMins) / minutesPerWorkday;
           }
           totalShortMinutes += isNegative ? -remainingMins : remainingMins;
         }

@@ -690,9 +690,9 @@ export const LeavesRecordsTable: React.FC<LeavesRecordsTableProps> = ({
                         >
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium transition-all group-hover/type:ring-1 group-hover/type:ring-cyan-400 ${
                             r.leave_type === 'Full Leave'
-                              ? 'bg-red-955/50 border border-red-800 text-red-300'
+                              ? 'bg-red-950/50 border border-red-800 text-red-300'
                               : r.leave_type === 'Overtime'
-                              ? 'bg-emerald-955/50 border border-emerald-800 text-emerald-300'
+                              ? 'bg-emerald-950/50 border border-emerald-800 text-emerald-300'
                               : 'bg-blue-955/50 border border-blue-800 text-blue-300'
                           }`}>
                             {r.leave_type}
@@ -949,7 +949,7 @@ export const LeavesRecordsTable: React.FC<LeavesRecordsTableProps> = ({
                     setContextMenu(null);
                     onRequestRemovalClick(rec);
                   }}
-                  className="w-full text-left px-3 py-2 text-xs font-bold text-rose-400 hover:text-rose-300 hover:bg-rose-955/20 rounded-lg transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap"
+                  className="w-full text-left px-3 py-2 text-xs font-bold text-rose-400 hover:text-rose-300 hover:bg-rose-950/20 rounded-lg transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap"
                 >
                   <Trash2 className="h-3.5 w-3.5 text-rose-500 stroke-2 shrink-0" />
                   Request Removal
@@ -959,7 +959,7 @@ export const LeavesRecordsTable: React.FC<LeavesRecordsTableProps> = ({
               <button
                 type="button"
                 onClick={() => handleContextDelete(contextMenu.record)}
-                className="w-full text-left px-3 py-2 text-xs font-bold text-red-400 hover:text-red-300 hover:bg-red-955/20 rounded-lg transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap"
+                className="w-full text-left px-3 py-2 text-xs font-bold text-red-400 hover:text-red-300 hover:bg-red-950/20 rounded-lg transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap"
               >
                 <Trash2 className="h-3.5 w-3.5 text-red-500 stroke-2 shrink-0" />
                 Delete

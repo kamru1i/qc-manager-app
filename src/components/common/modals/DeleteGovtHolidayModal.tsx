@@ -50,7 +50,7 @@ export function DeleteGovtHolidayModal({
       maxWidthClass="max-w-md"
     >
       <div className="text-center mb-6">
-        <div className="inline-flex p-3 bg-red-650/10 border border-red-500/20 text-red-400 rounded-2xl mb-4 animate-pulse">
+        <div className="inline-flex p-3 bg-red-600/10 border border-red-500/20 text-red-400 rounded-2xl mb-4 animate-pulse">
           <Trash2 className="h-6 w-6" />
         </div>
 

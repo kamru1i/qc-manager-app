@@ -1,6 +1,9 @@
 import { supabase } from '@/utils/supabase';
 import { RECORD_COLUMNS, QUOTATION_MISTAKE_COLUMNS, CHUTI_COLUMNS } from '@/utils/dbColumns';
-import { recordsService, mistakesService, chutiService, profilesService } from '@/services';
+import { recordsService } from '@/services/recordsService';
+import { mistakesService } from '@/services/mistakesService';
+import { chutiService } from '@/services/chutiService';
+import { profilesService } from '@/services/profilesService';
 import { Profile, RecordItem, QuotationMistake } from '@/types';
 import { ChutiRecord } from '@/utils/offlineSync';
 import {
@@ -13,20 +16,28 @@ import {
   getBusinessTodayDateKey,
   getBusinessYear,
   getBusinessMonth,
+  getBusinessDateParts,
+  getBusinessMonthRange,
 } from '@/utils/businessDateTime';
 import {
   calculateCanonicalQuotationStats,
   filterQuotationRecordsByDate,
 } from '@/utils/quotationConsistency';
 
-// In-memory cache with 60-second TTL
+// Bounded in-memory cache with 60-second TTL
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
 }
 const CACHE_TTL_MS = 60_000;
+const MAX_ENTITY_CACHE_SIZE = 200;
 const entityCache = new Map<string, CacheEntry<unknown>>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
+
+export function clearEntityDrawerCache(): void {
+  entityCache.clear();
+  inFlightRequests.clear();
+}
 
 function getFromCache<T>(key: string): T | null {
   const entry = entityCache.get(key);
@@ -39,10 +50,18 @@ function getFromCache<T>(key: string): T | null {
 }
 
 function setInCache<T>(key: string, data: T): void {
+  if (entityCache.size >= MAX_ENTITY_CACHE_SIZE) {
+    const oldestKey = entityCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      entityCache.delete(oldestKey);
+    }
+  }
   entityCache.set(key, { data, timestamp: Date.now() });
 }
 
 export const entityDrawerService = {
+  clearCache: clearEntityDrawerCache,
+
   /**
    * Fetch complete user context for Entity Drawer
    */
@@ -95,15 +114,25 @@ export const entityDrawerService = {
         }
       }
 
-      // 3. Parallel fetch of recent records, mistakes, and leaves
+      // 3. Parallel bounded fetch of current-month records, recent mistakes, and leaves
+      const todayStr = getBusinessTodayDateKey();
+      const currentYear = getBusinessYear();
+      const currentMonth = getBusinessMonth();
+      const { startIso, endIso } = getBusinessMonthRange(currentYear, currentMonth);
+
       const [recordsRes, mistakesRes, leavesRes] = await Promise.all([
-        recordsService.getRecords({ userId }).catch(() => ({ data: [] })),
+        recordsService
+          .getRecords({ userId, startDate: startIso, endDate: endIso })
+          .catch((error) => ({ data: [], error })),
         mistakesService
           .getQuotationMistakes({ userId, pageSize: 5 })
-          .catch(() => ({ data: [], count: 0 })),
-        chutiService.getChutiRecords({ userId }).catch(() => ({ data: [] })),
+          .catch((error) => ({ data: [], count: 0, error })),
+        chutiService
+          .getChutiRecords({ userId })
+          .catch((error) => ({ data: [], error })),
       ]);
 
+      const hasFetchError = Boolean(recordsRes.error || mistakesRes.error || leavesRes.error);
       const userRecords = (recordsRes.data || []) as RecordItem[];
       const recentRecords = userRecords.slice(0, 5);
       const recentMistakes = (mistakesRes.data || []) as QuotationMistake[];
@@ -112,10 +141,6 @@ export const entityDrawerService = {
       const recentLeaves = userLeaves.slice(0, 5);
 
       // 4. Quotation Stats (Asia/Dhaka business time)
-      const todayStr = getBusinessTodayDateKey();
-      const currentYear = getBusinessYear();
-      const currentMonth = getBusinessMonth();
-
       const todayRecords = filterQuotationRecordsByDate(userRecords, todayStr);
       const todaySubmissionsCount = todayRecords.filter(
         (r) => r.file_type !== 'Other Site'
@@ -123,8 +148,8 @@ export const entityDrawerService = {
 
       const monthRecords = userRecords.filter((r) => {
         if (!r.submitted_at) return false;
-        const [y, m] = r.submitted_at.substring(0, 7).split('-');
-        return y === currentYear && m === currentMonth;
+        const parts = getBusinessDateParts(r.submitted_at);
+        return parts.year === currentYear && parts.month === currentMonth;
       });
       const monthStats = calculateCanonicalQuotationStats(monthRecords);
 
@@ -171,7 +196,9 @@ export const entityDrawerService = {
         globalRank: null,
       };
 
-      setInCache(cacheKey, details);
+      if (!hasFetchError) {
+        setInCache(cacheKey, details);
+      }
       return details;
     })();
 
@@ -249,21 +276,27 @@ export const entityDrawerService = {
           ) || null;
       }
 
-      // Check for matching mistake on this file name
-      const cleanTargetName = record.file_name.replace(/ \[(SOLD|UNSOLD)\]$/, '').trim().toUpperCase();
+      // Check for exact matching mistake on this file name (never attach unrelated partial matches)
+      const cleanTargetName = (record.file_name || '').replace(/ \[(SOLD|UNSOLD)\]$/, '').trim().toUpperCase();
       let matchingMistake: QuotationMistake | null = null;
 
-      const { data: mistakesData } = await mistakesService
-        .getQuotationMistakes({ search: cleanTargetName, pageSize: 5 })
-        .catch(() => ({ data: [] }));
+      let mistakesError: unknown = null;
+      if (cleanTargetName) {
+        const mistakesRes = await mistakesService
+          .getQuotationMistakes({ search: cleanTargetName, pageSize: 5 })
+          .catch((error) => ({ data: [], error }));
+        mistakesError = mistakesRes.error;
+        const mistakesData = mistakesRes.data || [];
 
-      if (mistakesData && mistakesData.length > 0) {
-        matchingMistake =
-          mistakesData.find(
-            (m) =>
-              m.filename.trim().toUpperCase() === cleanTargetName &&
-              (!record?.codename || m.codename.trim().toUpperCase() === record.codename.trim().toUpperCase())
-          ) || mistakesData[0];
+        if (mistakesData.length > 0) {
+          const targetCode = record.codename ? record.codename.trim().toUpperCase() : '';
+          matchingMistake =
+            mistakesData.find(
+              (m) =>
+                (m.filename || '').trim().toUpperCase() === cleanTargetName &&
+                (!targetCode || (m.codename || '').trim().toUpperCase() === targetCode)
+            ) || null;
+        }
       }
 
       const details: QuotationEntityDetails = {
@@ -272,7 +305,9 @@ export const entityDrawerService = {
         matchingMistake,
       };
 
-      setInCache(cacheKey, details);
+      if (!mistakesError) {
+        setInCache(cacheKey, details);
+      }
       return details;
     })();
 

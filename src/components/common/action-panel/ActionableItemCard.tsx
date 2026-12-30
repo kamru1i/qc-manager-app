@@ -55,7 +55,7 @@ export const ActionableItemCard: React.FC<ActionableItemCardProps> = ({ item }) 
   const getNoteBoxClasses = (type?: 'info' | 'warning' | 'danger') => {
     switch (type) {
       case 'danger':
-        return 'bg-rose-955/40 border-rose-900/50 text-rose-300';
+        return 'bg-rose-950/40 border-rose-900/50 text-rose-300';
       case 'warning':
         return 'bg-amber-955/40 border-amber-900/50 text-amber-300';
       case 'info':

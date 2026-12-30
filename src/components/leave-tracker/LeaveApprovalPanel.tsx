@@ -170,7 +170,7 @@ export function LeaveApprovalPanel({
       let typeBadgeColor = 'bg-purple-955/60 border-purple-900/60 text-purple-400';
       if (r.leave_type === 'Overtime') {
         accentColor = 'bg-emerald-500';
-        typeBadgeColor = 'bg-emerald-955/60 border-emerald-900/60 text-emerald-400';
+        typeBadgeColor = 'bg-emerald-950/60 border-emerald-900/60 text-emerald-400';
       } else if (['Short Leave', 'Early Leave', 'Late Join'].includes(r.leave_type)) {
         accentColor = 'bg-blue-500';
         typeBadgeColor = 'bg-blue-955/60 border-blue-900/60 text-blue-400';
@@ -334,7 +334,7 @@ export function LeaveApprovalPanel({
           title: isAdjustmentRequest ? 'Adjustment Request' : 'Overtime Reserve',
           typeBadge: {
             label: isAdjustmentRequest ? 'Adjustment Request' : 'Overtime Reserve',
-            colorClass: 'bg-emerald-955/60 border-emerald-900/60 text-emerald-400',
+            colorClass: 'bg-emerald-950/60 border-emerald-900/60 text-emerald-400',
           },
           accentColorClass: 'bg-emerald-500',
           requester: {
@@ -417,7 +417,7 @@ export function LeaveApprovalPanel({
           title: 'Leave Removal Request',
           typeBadge: {
             label: 'Removal Request',
-            colorClass: 'bg-rose-955/60 border-rose-900/60 text-rose-400',
+            colorClass: 'bg-rose-950/60 border-rose-900/60 text-rose-400',
           },
           accentColorClass: 'bg-rose-500',
           requester: {
@@ -633,7 +633,7 @@ export function LeaveApprovalPanel({
               n.type === 'admin_settlement_response'
                 ? 'Settlement Choice'
                 : 'Holiday Response',
-            colorClass: 'bg-teal-955/60 border-teal-900/60 text-teal-400',
+            colorClass: 'bg-teal-950/60 border-teal-900/60 text-teal-400',
           },
           accentColorClass: 'bg-teal-500',
           requester: {

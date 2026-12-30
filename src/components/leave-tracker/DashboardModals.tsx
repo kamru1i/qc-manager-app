@@ -297,8 +297,8 @@ export const DashboardModals = () => {
     setApprovingUserReqIds(prev => new Set(prev).add(req.id));
     try {
       const { success, error } = await userCreationRequestService.approveRequest(req.id, req.version);
-      if (error) {
-        toast.error(error.message || 'Failed to approve user creation request.');
+      if (error || !success) {
+        toast.error(error?.message || 'Failed to approve user creation request.');
         return;
       }
       toast.success(`User account for "${req.data?.full_name || req.data?.codename}" approved & created!`);
@@ -319,8 +319,8 @@ export const DashboardModals = () => {
     setReviewingUserReqIds(prev => new Set(prev).add(req.id));
     try {
       const { success, error } = await userCreationRequestService.reviewRequest(req.id, notes);
-      if (error) {
-        toast.error(error.message || 'Failed to send request back for review.');
+      if (error || !success) {
+        toast.error(error?.message || 'Failed to send request back for review.');
         return;
       }
       toast.success(`Account request sent back to supervisor with review notes.`);

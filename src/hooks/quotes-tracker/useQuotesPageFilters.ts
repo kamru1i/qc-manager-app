@@ -13,7 +13,9 @@ export function useQuotesPageFilters(
   },
   userId?: string
 ) {
-  const initialNav = typeof window !== "undefined" && userId ? getNavigationContext(userId) : null;
+  const [initialNav] = useState(() =>
+    typeof window !== "undefined" && userId ? getNavigationContext(userId) : null
+  );
 
   // Monthly Table Search Query
   const [searchQuery, setSearchQueryState] = useState(() => initialNav?.quotesFilters?.monthly?.search || "");

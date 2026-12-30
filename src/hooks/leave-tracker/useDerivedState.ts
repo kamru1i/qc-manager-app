@@ -175,20 +175,28 @@ export function useDerivedState({
     [adminRecords]
   );
 
+  const currentUserId = sessionUser?.id;
+
   const pendingSupervisorRequests = useMemo(() => {
-    const delegatedFromSupervisorIds = profilesList.filter(p => p.delegated_supervisor_id === sessionUser?.id).map(p => p.id);
+    const delegatedFromSupervisorIds = profilesList.filter(p => p.delegated_supervisor_id === currentUserId).map(p => p.id);
 
     return adminRecords.filter(r => {
       if (r.status !== 'pending_supervisor') return false;
-      if (r.user_id === sessionUser?.id) return false;
+      if (r.user_id === currentUserId) return false;
 
-      // Restrict to team members supervised by this supervisor, or by someone who delegated to this supervisor
+      // Restrict to team members supervised by this supervisor, delegated specifically for leave, or via full supervisor delegation
       const targetProfile = profilesList.find(p => p.id === r.user_id);
+      const isDelegatedLeaveSupervisor = Boolean(currentUserId && targetProfile?.delegated_leave_supervisor_id === currentUserId);
       const userSupervisorIds = targetProfile?.supervisor_ids || r.profiles?.supervisor_ids || [];
-      const isSupervised = userSupervisorIds.includes(sessionUser?.id || '') ||
+      const isSupervised = isDelegatedLeaveSupervisor ||
+                           userSupervisorIds.includes(currentUserId || '') ||
                            userSupervisorIds.some((id: string) => delegatedFromSupervisorIds.includes(id));
       if (!isSupervised) {
         return false;
+      }
+
+      if (isDelegatedLeaveSupervisor) {
+        return true;
       }
 
       const meta = r.admin_edit_request && typeof r.admin_edit_request === 'object'
@@ -196,13 +204,13 @@ export function useDerivedState({
         : null;
 
       if (meta && Array.isArray(meta.supervisor_ids) && meta.supervisor_ids.length > 0) {
-        return meta.supervisor_ids.includes(sessionUser?.id || '') ||
+        return meta.supervisor_ids.includes(currentUserId || '') ||
                meta.supervisor_ids.some((id: string) => delegatedFromSupervisorIds.includes(id));
       }
 
       return true;
     });
-  }, [adminRecords, sessionUser?.id, profilesList]);
+  }, [adminRecords, currentUserId, profilesList]);
 
   const groupedSupervisorRequests = useMemo(() => 
     groupPendingRequests(pendingSupervisorRequests as ChutiRecordWithProfile[]), 

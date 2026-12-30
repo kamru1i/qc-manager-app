@@ -775,7 +775,7 @@ export const LoginCodesPanel: React.FC<LoginCodesPanelProps> = ({
               </button>
               <button
                 onClick={handleDelete}
-                className="px-4 py-2 rounded-xl bg-red-650 hover:bg-red-550 text-white font-semibold cursor-pointer transition-colors shadow-md shadow-red-950/20 hover:scale-[1.02] active:scale-[0.98] duration-200"
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold cursor-pointer transition-colors shadow-md shadow-red-950/20 hover:scale-[1.02] active:scale-[0.98] duration-200"
               >
                 Delete
               </button>

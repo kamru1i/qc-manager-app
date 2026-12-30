@@ -1,50 +1,20 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
-import { User, AlertTriangle, RefreshCw, Settings, Key, Layout, Shield, FileText, Globe, Trash2, Users, Activity, ScrollText } from 'lucide-react';
+import React, { useEffect, useMemo } from 'react';
+import { User, AlertTriangle, Settings, Shield, FileText, Users } from 'lucide-react';
 import { UserManagement } from '@/components/common/UserManagement';
 
 import { Profile } from '@/types';
-import { isSuperadmin, isAdminRole, isTabVisibleForRole, isFeatureEnabled, canAdminManageFeatureFlag, isAdminDelegatedFeature } from '@/utils/permissionService';
-import { StaffSettingsForm } from '@/components/leave-tracker/StaffSettingsForm';
-import { supabase } from '@/utils/supabase';
-import { toast } from 'sonner';
+import { isSuperadmin, isAdminRole, isTabVisibleForRole } from '@/utils/permissionService';
 import { ProfileTab } from '@/components/settings/ProfileTab';
 import { AccessControlsTab } from '@/components/settings/AccessControlsTab';
 import { FeatureFlagsTab } from '@/components/settings/FeatureFlagsTab';
 import { SanitizerTab } from '@/components/settings/SanitizerTab';
-import { DateTimeInput } from '@/components/common/DateTimeInput';
-import { SanitizerRule, resolveSanitizerRules } from '@/utils/fileNameSanitizer';
 import { useAppEvent } from '@/contexts/AppEventBusContext';
-import { TempAccessEntry, GlobalSettings } from '@/utils/dashboardHelpers';
-import {
-  MENU_TABS,
-  getDefaultRoleVisibility,
-  CONFIGURABLE_ROLES,
-} from '@/utils/menuTabsRegistry';
-
-function formatCustomDateTime(dateInput: string | Date): string {
-  const d = new Date(dateInput);
-  if (isNaN(d.getTime())) return String(dateInput);
-
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
-
-  let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12;
-  hours = hours ? hours : 12;
-  const strHours = String(hours).padStart(2, '0');
-
-  return `${day}-${month}-${year}, ${strHours}:${minutes} ${ampm}`;
-}
-import { FEATURE_FLAGS, getDefaultFeatureFlagState, FLAG_TO_TAB_KEY } from '@/utils/featureFlagsRegistry';
+import { GlobalSettings } from '@/utils/dashboardHelpers';
 import { useProfiles } from '@/contexts/ProfilesContext';
 import { useProfileSettingsHandlers } from '@/hooks/useProfileSettingsHandlers';
 import { useProfileSettingsState } from '@/hooks/useProfileSettingsState';
-
 
 interface ProfileSettingsProps {
   profile: Profile | null;
@@ -53,6 +23,9 @@ interface ProfileSettingsProps {
   onBack?: () => void;
   globalSettings?: GlobalSettings;
   topPerformerBadges?: Record<string, any>;
+  theme?: 'dark' | 'light';
+  onThemeToggle?: () => void;
+  onLogout?: () => void;
 }
 
 export function ProfileSettings({
@@ -61,6 +34,9 @@ export function ProfileSettings({
   sessionUser,
   globalSettings,
   topPerformerBadges,
+  theme = 'dark',
+  onThemeToggle,
+  onLogout,
 }: ProfileSettingsProps) {
   const stateHook = useProfileSettingsState(profile, sessionUser);
   const {
@@ -214,23 +190,34 @@ export function ProfileSettings({
     }
   }, []);
 
-  // Fallback check: if saved subtab is restricted for current role, revert to profile (or first available tab)
+  // Fallback check: if saved subtab is restricted for current role, revert to first available tab
   useEffect(() => {
     if (!profile) return;
-    if (activeSubTab === 'user_management' && !canSeeUserManagement) {
-      setActiveSubTab('profile');
-      localStorage.setItem('settings_active_subtab', 'profile');
-    } else if (activeSubTab === 'sanitizer' && !canSeeSanitizer) {
-      setActiveSubTab('profile');
-      localStorage.setItem('settings_active_subtab', 'profile');
-    } else if (activeSubTab === 'access_controls' && !canSeeAccess) {
-      setActiveSubTab('profile');
-      localStorage.setItem('settings_active_subtab', 'profile');
-    } else if (activeSubTab === 'feature_flags' && !canSeeFeatureFlags) {
-      setActiveSubTab('profile');
-      localStorage.setItem('settings_active_subtab', 'profile');
+    const firstAllowedTab = canSeeProfile
+      ? 'profile'
+      : canSeeSanitizer
+        ? 'sanitizer'
+        : canSeeAccess
+          ? 'access_controls'
+          : canSeeFeatureFlags
+            ? 'feature_flags'
+            : canSeeUserManagement
+              ? 'user_management'
+              : 'profile';
+
+    if (
+      (activeSubTab === 'profile' && !canSeeProfile) ||
+      (activeSubTab === 'user_management' && !canSeeUserManagement) ||
+      (activeSubTab === 'sanitizer' && !canSeeSanitizer) ||
+      (activeSubTab === 'access_controls' && !canSeeAccess) ||
+      (activeSubTab === 'feature_flags' && !canSeeFeatureFlags)
+    ) {
+      if (activeSubTab !== firstAllowedTab) {
+        setActiveSubTab(firstAllowedTab);
+        localStorage.setItem('settings_active_subtab', firstAllowedTab);
+      }
     }
-  }, [profile, activeSubTab, canSeeUserManagement, canSeeSanitizer, canSeeAccess, canSeeFeatureFlags]);
+  }, [profile, activeSubTab, canSeeProfile, canSeeUserManagement, canSeeSanitizer, canSeeAccess, canSeeFeatureFlags, setActiveSubTab]);
 
   const isSuperAdmin = isSuperadmin(profile);
 
@@ -385,7 +372,7 @@ export function ProfileSettings({
       )}
 
       {/* Main Layout (Profile Settings with Unified StaffSettingsForm) */}
-      {activeSubTab === 'profile' && (
+      {activeSubTab === 'profile' && canSeeProfile && (
         <ProfileTab
           profile={profile} profilesList={profilesList} isAdmin={isAdminRole(profile)} isSuperAdmin={isSuperAdmin}
           handleSaveSettings={handleSaveSettings} handleUpdatePassword={handleUpdatePassword} submitting={submitting}
@@ -465,7 +452,7 @@ export function ProfileSettings({
       )}
 
       {/* Feature Flags Subtab (Superadmin & Delegated Admin) */}
-      {activeSubTab === 'feature_flags' && isAdminRole(profile) && (
+      {activeSubTab === 'feature_flags' && canSeeFeatureFlags && isAdminRole(profile) && (
         <FeatureFlagsTab
           featureFlags={featureFlags}
           effectiveAdminDelegatedFlags={effectiveAdminDelegatedFlags}
@@ -482,9 +469,9 @@ export function ProfileSettings({
           <UserManagement
             sessionUser={sessionUser}
             profile={profile}
-            onLogout={() => {}}
-            theme="dark"
-            onThemeToggle={() => {}}
+            onLogout={onLogout || (() => {})}
+            theme={theme}
+            onThemeToggle={onThemeToggle || (() => {})}
             isSidebarCollapsed={false}
             onSidebarToggle={() => {}}
             topPerformerBadges={topPerformerBadges}

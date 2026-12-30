@@ -288,16 +288,27 @@ export const useAdjustmentOperations = ({
           const recordYear = record.date ? record.date.substring(0, 4) : new Date().getFullYear().toString();
           let availableOvertimeMins = 0;
           try {
-            const { data: userApprovedRecords, error: fetchErr } = await supabase
-              .from('chuti')
-              .select('*')
-              .eq('user_id', record.user_id)
-              .eq('status', 'approved')
-              .gte('date', `${recordYear}-01-01`)
-              .lte('date', `${recordYear}-12-31`);
+            const [recordsRes, targetProfileRes] = await Promise.all([
+              supabase
+                .from('chuti')
+                .select('*')
+                .eq('user_id', record.user_id)
+                .eq('status', 'approved')
+                .is('deleted_at', null)
+                .gte('date', `${recordYear}-01-01`)
+                .lte('date', `${recordYear}-12-31`),
+              record.user_id && record.user_id !== profile?.id
+                ? supabase
+                    .from('profiles')
+                    .select('working_hours')
+                    .eq('id', record.user_id)
+                    .maybeSingle()
+                : Promise.resolve({ data: { working_hours: profile?.working_hours }, error: null }),
+            ]);
 
-            if (!fetchErr && userApprovedRecords) {
-              const userStats = calculateStats(userApprovedRecords as ChutiRecord[], profile?.working_hours || 9.5);
+            if (!recordsRes.error && recordsRes.data) {
+              const targetWorkingHours = targetProfileRes.data?.working_hours || profile?.working_hours || 9.5;
+              const userStats = calculateStats(recordsRes.data as ChutiRecord[], targetWorkingHours);
               availableOvertimeMins = parseIntervalToMinutes(userStats.overtimeHours);
             }
           } catch (e) {
@@ -538,6 +549,10 @@ export const useAdjustmentOperations = ({
       const isCancelRequest = record.admin_edit_request && typeof record.admin_edit_request === 'object' && record.admin_edit_request.adjustment === false;
       const updates: Record<string, unknown> = {};
 
+      const existingMeta = (record.admin_edit_request && typeof record.admin_edit_request === 'object')
+        ? ({ ...(record.admin_edit_request as Record<string, unknown>) })
+        : {};
+
       if (isCancelRequest) {
         if (approve) {
           const cleanComment = getCleanComment(record.comment);
@@ -558,13 +573,16 @@ export const useAdjustmentOperations = ({
       } else {
         updates.reserve_adjustment_status = approve ? 'approved' : 'rejected';
         if (approve) {
-          if (record.admin_edit_request && typeof record.admin_edit_request === 'object') {
-            updates.adjustment = record.admin_edit_request.adjustment === true;
-            updates.adjusted_hour = record.admin_edit_request.adjusted_hour || null;
-            updates.adjust_short_leave = record.admin_edit_request.adjust_short_leave === true;
+          if (typeof existingMeta.adjustment === 'boolean') {
+            updates.adjustment = existingMeta.adjustment;
+            updates.adjusted_hour = (existingMeta.adjusted_hour as string | null) ?? record.adjusted_hour ?? null;
+            updates.adjust_short_leave = typeof existingMeta.adjust_short_leave === 'boolean'
+              ? existingMeta.adjust_short_leave
+              : Boolean(record.adjust_short_leave);
           } else {
-            updates.adjustment = true;
-            updates.adjusted_hour = null;
+            updates.adjustment = record.adjusted_hour ? Boolean(record.adjustment) : true;
+            updates.adjusted_hour = record.adjusted_hour ?? null;
+            updates.adjust_short_leave = Boolean(record.adjust_short_leave);
           }
         } else {
           const cleanComment = getCleanComment(record.comment);
@@ -608,9 +626,22 @@ export const useAdjustmentOperations = ({
         bodyText
       );
 
-      updates.admin_edit_request = {
-        notifications: [...existingNotifications, newNotification]
-      };
+      const nextNotifications = [...existingNotifications, newNotification];
+      if ((isCancelRequest && approve) || (!isCancelRequest && !approve)) {
+        // Adjustment cancelled or rejected: clear adjustment metadata, keep notifications
+        updates.admin_edit_request = {
+          notifications: nextNotifications,
+        };
+      } else {
+        // Adjustment approved or cancel-request rejected: preserve adjustment history & metadata
+        delete existingMeta.adjustment;
+        delete existingMeta.adjusted_hour;
+        delete existingMeta.adjust_short_leave;
+        updates.admin_edit_request = {
+          ...existingMeta,
+          notifications: nextNotifications,
+        };
+      }
 
       if (record.status === 'approved_by_supervisor') {
         updates.status = approve ? 'approved' : 'needs_review';

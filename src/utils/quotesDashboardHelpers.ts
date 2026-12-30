@@ -1,6 +1,8 @@
 import { RecordItem } from '@/types';
 import { toast } from 'sonner';
 import { formatDate, formatTimeToAMPM } from './businessDateTime';
+import { sanitizeSpreadsheetCell } from './formatters';
+import { isTauriApp } from './apiUrlHelper';
 
 export {
   BUSINESS_TIMEZONE,
@@ -45,10 +47,10 @@ export const exportToCSV = (records: RecordItem[], fileName: string) => {
     return [
       date,
       time,
-      r.file_name.replace(/ \[(SOLD|UNSOLD)\]$/, ''),
-      r.branch_name,
-      r.codename,
-      r.file_type
+      (r.file_name || '').replace(/ \[(SOLD|UNSOLD)\]$/, ''),
+      r.branch_name || '',
+      r.codename || '',
+      r.file_type || ''
     ];
   });
 
@@ -62,15 +64,14 @@ export const downloadCSVRows = (
   fileName: string,
 ) => {
   const csvContent = [
-    headers.join(','),
-    ...rows.map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))
+    headers.map(h => `"${sanitizeSpreadsheetCell(h).replace(/"/g, '""')}"`).join(','),
+    ...rows.map(row => row.map(val => `"${sanitizeSpreadsheetCell(val).replace(/"/g, '""')}"`).join(','))
   ].join('\n');
 
   // Prepended \uFEFF Byte Order Mark (BOM) allows Excel to render non-ASCII characters (e.g. Bengali script) correctly
   const fullContent = '\uFEFF' + csvContent;
 
-  const isTauri = typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || (window as any).__TAURI__ !== undefined);
-  if (isTauri) {
+  if (isTauriApp()) {
     (async () => {
       try {
         const { save } = await import('@tauri-apps/plugin-dialog');
@@ -90,7 +91,7 @@ export const downloadCSVRows = (
           await writeFile(filePath, bytes);
           toast.success('Excel saved successfully!');
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error(err);
         toast.error('Failed to export Excel.');
       }
@@ -107,6 +108,7 @@ export const downloadCSVRows = (
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
 /**

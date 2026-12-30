@@ -27,7 +27,7 @@ export default function ErrorBoundary({
         <div className="inline-flex items-center justify-center p-4 bg-red-950/40 border border-red-800/40 rounded-full mb-4 shadow-lg animate-pulse">
           <AlertOctagon className="h-12 w-12 text-red-500" />
         </div>
-        <h2 className="text-center text-3xl font-extrabold tracking-tight text-white bg-clip-text bg-linear-to-r from-red-400 to-purple-400">
+        <h2 className="text-center text-3xl font-extrabold tracking-tight text-transparent bg-clip-text bg-linear-to-r from-red-400 to-purple-400">
           Failed to load the system!
         </h2>
         <p className="mt-2 text-center text-sm text-theme-text-muted max-w-xs mx-auto">
@@ -51,6 +51,7 @@ export default function ErrorBoundary({
 
           <div className="flex flex-col sm:flex-row gap-3">
             <button
+              type="button"
               onClick={() => reset()}
               className="flex-1 flex items-center justify-center gap-2 py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-linear-to-r from-red-600 to-purple-600 hover:from-red-500 hover:to-purple-500 hover:scale-[1.01] active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 cursor-pointer transition-all duration-200"
             >
@@ -59,11 +60,12 @@ export default function ErrorBoundary({
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 reset();
                 router.push("/");
               }}
-              className="flex-1 flex items-center justify-center gap-2 py-3 px-4 border border-theme-border-muted rounded-lg text-sm font-medium text-theme-text-secondary bg-theme-page-bg hover:bg-theme-card-bg hover:text-theme-text-primary border-transparent hover:scale-[1.01] active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-theme-border-active cursor-pointer transition-all duration-200"
+              className="flex-1 flex items-center justify-center gap-2 py-3 px-4 border border-theme-border-muted rounded-lg text-sm font-medium text-theme-text-secondary bg-theme-page-bg hover:bg-theme-card-bg hover:text-theme-text-primary hover:scale-[1.01] active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-theme-border-active cursor-pointer transition-all duration-200"
             >
               <Home className="h-4 w-4" />
               <span>Go to Home</span>

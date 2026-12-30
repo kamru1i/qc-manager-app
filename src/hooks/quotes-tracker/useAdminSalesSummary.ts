@@ -36,6 +36,7 @@ const REFRESH_THROTTLE_MS = 30000;
 export const useAdminSalesSummary = ({ enabled, records, targetDateStr }: UseAdminSalesSummaryOptions) => {
   const [serverSummary, setServerSummary] = useState<AdminSalesSummary | null>(null);
   const lastFetchRef = useRef(0);
+  const requestIdRef = useRef(0);
 
   // Local fallback, memoized: selected date's Sale records → dedup → counts
   const localSummary = useMemo<AdminSalesSummary>(
@@ -47,6 +48,7 @@ export const useAdminSalesSummary = ({ enabled, records, targetDateStr }: UseAdm
     const now = Date.now();
     if (!force && now - lastFetchRef.current < REFRESH_THROTTLE_MS) return;
     lastFetchRef.current = now;
+    const reqId = ++requestIdRef.current;
     try {
       let dateIso = getBusinessTodayDateKey();
       if (targetDateStr) {
@@ -60,17 +62,23 @@ export const useAdminSalesSummary = ({ enabled, records, targetDateStr }: UseAdm
 
       const timeZone = BUSINESS_TIMEZONE;
       const { data: row, error } = await recordsService.getAdminSalesSummary(dateIso, timeZone);
+      if (reqId !== requestIdRef.current) return;
       if (error) throw error;
       if (row) {
         setServerSummary(buildSummary(row.total_sold ?? 0, row.total_unsold ?? 0));
+      } else {
+        setServerSummary(null);
       }
     } catch (err) {
-      // Keep local fallback; RPC may not be deployed yet or device is offline
+      if (reqId !== requestIdRef.current) return;
+      // Clear stale server summary so local fallback takes over cleanly
+      setServerSummary(null);
       console.warn('[useAdminSalesSummary] RPC failed, using local records:', err);
     }
   }, [targetDateStr]);
 
   useEffect(() => {
+    setServerSummary(null);
     if (!enabled) return;
     fetchSummary(true);
   }, [enabled, fetchSummary]);

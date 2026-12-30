@@ -322,8 +322,16 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       const supervisorIds = viewingStaffProfile.supervisor_ids || [];
       // 1. Direct supervision
       if (supervisorIds.includes(profile.id)) return true;
+
+      // 2. Per-employee leave or KPI delegation
+      if (
+        viewingStaffProfile.delegated_leave_supervisor_id === profile.id ||
+        viewingStaffProfile.delegated_kpi_supervisor_id === profile.id
+      ) {
+        return true;
+      }
       
-      // 2. Delegated supervision
+      // 3. Full supervisor-level delegation
       const delegatedFromSupervisorIds = profiles
         .filter(p => p.delegated_supervisor_id === profile.id)
         .map(p => p.id);
@@ -333,8 +341,16 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     return false;
   }, [profile, profiles]);
 
-  // Sync edit states when viewingStaff changes
+  // Track which staff ID's edit form is currently populated so background realtime
+  // profile updates do not clobber unsaved edits while the form is open.
+  const syncedEditStaffIdRef = useRef<string | null>(null);
+
+  // Sync edit states only when the selected staff member changes (or is cleared)
   useEffect(() => {
+    const nextStaffId = viewingStaff?.id ?? null;
+    if (syncedEditStaffIdRef.current === nextStaffId) return;
+    syncedEditStaffIdRef.current = nextStaffId;
+
     if (viewingStaff) {
       setEditUserCodename(viewingStaff.username || '');
       setEditUserFullName(viewingStaff.full_name || '');
@@ -578,8 +594,11 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     }
   }, [viewingStaff, isCreatingNewUser, onViewStateChange]);
 
+  const leaveFetchRequestIdRef = useRef(0);
+
   // Fetch all leave records, settlements, and holiday responses for the selected staff member
   const fetchStaffLeaveData = useCallback(async (staffId: string, isSilent = false) => {
+    const reqId = ++leaveFetchRequestIdRef.current;
     if (!isSilent) {
       setLoadingLeaveData(true);
     }
@@ -604,6 +623,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
           .limit(500),
       ]);
 
+      if (reqId !== leaveFetchRequestIdRef.current) return;
       if (chutiRes.error) throw chutiRes.error;
       if (sRes.error) throw sRes.error;
       if (hrRes.error) throw hrRes.error;
@@ -614,6 +634,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       // NOTE: admin global_settings are loaded once via a dedicated effect below,
       // not on every staff-data load — they rarely change and this fires on each realtime event.
     } catch (e: any) {
+      if (reqId !== leaveFetchRequestIdRef.current) return;
       console.error('Failed to load staff leave data:', {
         code: e?.code,
         message: e?.message,
@@ -629,7 +650,9 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         toast.error(errMsg || 'Failed to load leave history.');
       }
     } finally {
-      setLoadingLeaveData(false);
+      if (reqId === leaveFetchRequestIdRef.current) {
+        setLoadingLeaveData(false);
+      }
     }
   }, []);
 
@@ -678,10 +701,20 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       clearTimeout(fetchTimerRef.current);
     }
     fetchTimerRef.current = setTimeout(() => {
+      fetchTimerRef.current = null;
       lastStaffFetchRef.current = Date.now();
       fetchStaffLeaveData(staffId, isSilent);
     }, 150);
   }, [fetchStaffLeaveData]);
+
+  useEffect(() => {
+    return () => {
+      if (fetchTimerRef.current) {
+        clearTimeout(fetchTimerRef.current);
+        fetchTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Fetch leave data on mount/change of selected staff member
   useEffect(() => {
@@ -2338,33 +2371,42 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    visibleProfiles.map((u: Profile) => (
+                    visibleProfiles.map((u: Profile) => {
+                      const openStaffDetails = () => {
+                        if (u.is_pending_approval) {
+                          handleSetActiveSubTab('profile');
+                          updateViewingStaff(u);
+                          return;
+                        }
+                        const isSupervisedByMe = hasStaffAccess(u);
+                        if (isSupervisedByMe && u.has_chuti_access) {
+                          handleSetActiveSubTab('leave');
+                        } else if (u.has_quotes_access) {
+                          handleSetActiveSubTab('quotes');
+                        } else if (canAccessUserProfileSubtab(profile, 'user_profile_kpi', globalSettings, profiles)) {
+                          handleSetActiveSubTab('kpi');
+                        } else {
+                          handleSetActiveSubTab('profile');
+                        }
+                        updateViewingStaff(u);
+                      };
+                      return (
                       <tr 
                         key={u.id} 
-                        onDoubleClick={() => {
-                          if (u.is_pending_approval) {
-                            handleSetActiveSubTab('profile');
-                            updateViewingStaff(u);
-                            return;
+                        tabIndex={0}
+                        onDoubleClick={openStaffDetails}
+                        onKeyDown={(e) => {
+                          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            openStaffDetails();
                           }
-                          const isSupervisedByMe = hasStaffAccess(u);
-                          if (isSupervisedByMe && u.has_chuti_access) {
-                            handleSetActiveSubTab('leave');
-                          } else if (u.has_quotes_access) {
-                            handleSetActiveSubTab('quotes');
-                          } else if (canAccessUserProfileSubtab(profile, 'user_profile_kpi', globalSettings, profiles)) {
-                            handleSetActiveSubTab('kpi');
-                          } else {
-                            handleSetActiveSubTab('profile');
-                          }
-                          updateViewingStaff(u);
                         }}
-                        className={`transition-colors cursor-pointer select-none ${
+                        className={`transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                           u.is_pending_approval
                             ? 'opacity-60 hover:opacity-85 bg-amber-500/[0.03] border-l-2 border-l-amber-500/50 hover:bg-amber-500/[0.07]'
                             : 'hover:bg-theme-card-bg/25'
                         }`}
-                        title={u.is_pending_approval ? "Double-click to view pending creation request" : "Double-click to view details"}
+                        title={u.is_pending_approval ? "Double-click or press Enter to view pending creation request" : "Double-click or press Enter to view details"}
                       >
                         <td className="py-3.5 px-6">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -2481,7 +2523,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                           );
                         })()}
                       </tr>
-                    ))
+                    );
+                    })
                   )}
                 </tbody>
               </table>
@@ -2523,7 +2566,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                 glowClass="bg-blue-900/10"
               >
                 <div className="space-y-4 font-sans">
-                  <div className="p-3 bg-blue-955/20 border border-blue-900/30 rounded-xl text-xs text-blue-355">
+                  <div className="p-3 bg-blue-955/20 border border-blue-900/30 rounded-xl text-xs text-blue-300">
                     <p>💡 Here you can set a new <strong>password</strong> for <strong className="text-theme-text-primary">{viewingStaff.username.toUpperCase()}</strong>.</p>
                   </div>
 

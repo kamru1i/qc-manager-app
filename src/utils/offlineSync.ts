@@ -174,11 +174,22 @@ export const syncOfflineData = async (onSyncSuccess?: (syncedCount: number) => v
 
       if (record.action === 'delete' && record.id) {
         // Check if the record still exists before deleting
-        const { data: serverRecord } = await supabase
+        const { data: serverRecord, error: fetchError } = await supabase
           .from('chuti')
           .select('id, status')
           .eq('id', record.id)
           .maybeSingle();
+
+        if (fetchError) {
+          const retries = (record._retryCount || 0) + 1;
+          if (retries >= MAX_SYNC_RETRIES && record.localId) {
+            logDeadLetter('OfflineSync', 'delete-check', { ...record, _retryCount: retries }, fetchError);
+            await deleteOfflineRecord(record.localId);
+          } else if (record.localId) {
+            await manager.idb.putItem(STORE_NAME, { ...record, _retryCount: retries });
+          }
+          continue;
+        }
 
         if (!serverRecord) {
           // Record already deleted on server — just clean up local
@@ -220,11 +231,22 @@ export const syncOfflineData = async (onSyncSuccess?: (syncedCount: number) => v
 
       } else if (record.action === 'update' && record.id && record.data) {
         // Conflict detection: check if server record has been modified since offline edit
-        const { data: serverRecord } = await supabase
+        const { data: serverRecord, error: fetchError } = await supabase
           .from('chuti')
           .select('id, status, created_at')
           .eq('id', record.id)
           .maybeSingle();
+
+        if (fetchError) {
+          const retries = (record._retryCount || 0) + 1;
+          if (retries >= MAX_SYNC_RETRIES && record.localId) {
+            logDeadLetter('OfflineSync', 'update-check', { ...record, _retryCount: retries }, fetchError);
+            await deleteOfflineRecord(record.localId);
+          } else if (record.localId) {
+            await manager.idb.putItem(STORE_NAME, { ...record, _retryCount: retries });
+          }
+          continue;
+        }
 
         if (!serverRecord) {
           // Record deleted on server while user was offline
@@ -270,14 +292,27 @@ export const syncOfflineData = async (onSyncSuccess?: (syncedCount: number) => v
         isSyncedSuccessfully = true;
 
       } else {
-        // Sync offline insert
-        const { data: existing } = await supabase
+        // Sync offline insert — match exact leave_type so multiple distinct leave types on the same day are preserved
+        const { data: existing, error: dupCheckError } = await supabase
           .from('chuti')
           .select('id')
           .eq('user_id', record.user_id)
           .eq('date', record.date)
+          .eq('leave_type', record.leave_type)
+          .neq('status', 'rejected')
           .is('deleted_at', null)
           .maybeSingle();
+
+        if (dupCheckError) {
+          const retries = (record._retryCount || 0) + 1;
+          if (retries >= MAX_SYNC_RETRIES && record.localId) {
+            logDeadLetter('OfflineSync', 'insert-check', { ...record, _retryCount: retries }, dupCheckError);
+            await deleteOfflineRecord(record.localId);
+          } else if (record.localId) {
+            await manager.idb.putItem(STORE_NAME, { ...record, _retryCount: retries });
+          }
+          continue;
+        }
 
         if (!existing) {
           const { error: insertError } = await supabase.from('chuti').insert({

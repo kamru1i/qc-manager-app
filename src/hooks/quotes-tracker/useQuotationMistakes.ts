@@ -87,9 +87,11 @@ export function useQuotationMistakes({
   const isDefaultInitializedRef = useRef<boolean>(Boolean(cachedFilters));
   const prevScopeKeyRef = useRef<string>(scopeKey);
 
-  // Filter States
-  const initialNav = typeof window !== 'undefined' && sessionUserId ? getNavigationContext(sessionUserId, profile) : null;
-  const savedMistakes = initialNav?.quotesFilters?.mistakes;
+  // Filter States (hydrate once from saved navigation context)
+  const [savedMistakes] = useState(() => {
+    const initialNav = typeof window !== 'undefined' && sessionUserId ? getNavigationContext(sessionUserId, profile) : null;
+    return initialNav?.quotesFilters?.mistakes;
+  });
 
   const [searchQuery, setSearchQueryState] = useState<string>(() => savedMistakes?.search || '');
   const setSearchQuery = useCallback((queryOrFn: string | ((prev: string) => string)) => {

@@ -22,18 +22,34 @@ export function normalizePath(p: string): string {
 
   const isUnc = normalized.startsWith('//');
   normalized = normalized.replace(/\/+/g, '/');
+
+  let prefix = '';
+  let remainder = normalized;
+
   if (isUnc) {
-    normalized = '/' + normalized;
+    // Preserve //server/share root so '..' cannot escape the UNC share
+    const uncMatch = normalized.match(/^\/([^/]+\/[^/]+)(\/.*)?$/);
+    if (uncMatch) {
+      prefix = `//${uncMatch[1]}`;
+      remainder = uncMatch[2] || '';
+    } else {
+      prefix = '//';
+      remainder = normalized.slice(1);
+    }
+  } else if (/^[a-zA-Z]:(\/|$)/.test(normalized)) {
+    prefix = `${normalized.slice(0, 2)}/`;
+    remainder = normalized.slice(3);
+  } else if (normalized.startsWith('/')) {
+    prefix = '/';
+    remainder = normalized.slice(1);
   }
 
-  const isAbsolute = normalized.startsWith('/') || /^[a-zA-Z]:\//.test(normalized);
-  const segments = normalized.split('/');
+  const isAbsolute = prefix.length > 0;
+  const segments = remainder.split('/');
   const resolved: string[] = [];
 
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    if (seg === '' && i > 0 && i < segments.length - 1) continue;
-    if (seg === '.') continue;
+  for (const seg of segments) {
+    if (!seg || seg === '.') continue;
     if (seg === '..') {
       if (resolved.length > 0 && resolved[resolved.length - 1] !== '..') {
         resolved.pop();
@@ -45,11 +61,13 @@ export function normalizePath(p: string): string {
     }
   }
 
-  let result = resolved.join('/');
-  if (result.endsWith('/') && result.length > 1 && !/^[a-zA-Z]:\/$/.test(result)) {
-    result = result.slice(0, -1);
+  if (isAbsolute) {
+    const joined = resolved.join('/');
+    if (!joined) return prefix;
+    return prefix.endsWith('/') ? `${prefix}${joined}` : `${prefix}/${joined}`;
   }
-  return result;
+
+  return resolved.join('/');
 }
 
 /**

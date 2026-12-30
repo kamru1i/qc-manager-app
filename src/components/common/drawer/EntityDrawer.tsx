@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -42,6 +42,10 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
 }) => {
   const { isOpen, activeRequest, closeEntityDrawer } = useEntityDrawer();
   const { profilesList } = useProfiles();
+  const profilesListRef = useRef<Profile[]>(profilesList);
+  useEffect(() => {
+    profilesListRef.current = profilesList;
+  }, [profilesList]);
   const { emit } = useAppEventBus();
 
   // Navigation history stack within drawer (e.g. Quote -> User -> Back)
@@ -68,7 +72,8 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
     }
   }, [isOpen, activeRequest]);
 
-  // Load data for currentRequest
+  // Load data for currentRequest (read profilesList via ref so background realtime
+  // profile heartbeats do not re-trigger loading skeletons while drawer is open)
   useEffect(() => {
     if (!isOpen || !currentRequest) return;
 
@@ -77,6 +82,7 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
     setError(null);
 
     const loadData = async () => {
+      const currentProfiles = profilesListRef.current;
       try {
         if (currentRequest.type === 'user') {
           const res = await entityDrawerService.fetchUserDetails(
@@ -85,7 +91,7 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
               username: currentRequest.username,
               profile: currentRequest.profile,
             },
-            profilesList
+            currentProfiles
           );
           if (isSubscribed) {
             if (res) setUserDetails(res);
@@ -99,7 +105,7 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
               fileName: currentRequest.fileName,
               codename: currentRequest.codename,
             },
-            profilesList
+            currentProfiles
           );
           if (isSubscribed) {
             if (res) setQuotationDetails(res);
@@ -111,7 +117,7 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
               mistakeId: currentRequest.mistakeId,
               mistake: currentRequest.mistake,
             },
-            profilesList
+            currentProfiles
           );
           if (isSubscribed) {
             if (res) setMistakeDetails(res);
@@ -123,7 +129,7 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
               leaveId: currentRequest.leaveId,
               leaveRecord: currentRequest.leaveRecord,
             },
-            profilesList
+            currentProfiles
           );
           if (isSubscribed) {
             if (res) setLeaveDetails(res);
@@ -145,7 +151,7 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
     return () => {
       isSubscribed = false;
     };
-  }, [isOpen, currentRequest, profilesList]);
+  }, [isOpen, currentRequest]);
 
   // Handle drilling down into another entity (push to history)
   const handleOpenChildDrawer = useCallback((nextReq: EntityDrawerRequest) => {
@@ -253,7 +259,7 @@ export const EntityDrawer: React.FC<EntityDrawerProps> = ({
         onNavigateTab(action.tab, action.subtab);
       }
     },
-    [closeEntityDrawer, emit, onNavigateTab, viewerProfile]
+    [closeEntityDrawer, emit, onNavigateTab, viewerProfile, profilesList]
   );
 
   // Return null if not mounted or not open

@@ -35,10 +35,18 @@ def main():
         signing_key = raw_key
         print("Key is not base64-encoded; using raw value directly.")
 
+    # Mask the decoded signing key lines in GitHub Actions logs so they can never leak
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for line in signing_key.splitlines():
+            if line:
+                print(f"::add-mask::{line}")
+        if raw_pass:
+            print(f"::add-mask::{raw_pass}")
+
     # Write to GITHUB_ENV so downstream steps can read them
     github_env = os.environ.get("GITHUB_ENV", "")
     if github_env:
-        with open(github_env, "a") as f:
+        with open(github_env, "a", encoding="utf-8") as f:
             # Use heredoc-style delimiter for multi-line values
             f.write(f"TAURI_SIGNING_PRIVATE_KEY<<EOF_KEY\n{signing_key}\nEOF_KEY\n")
             f.write(f"TAURI_SIGNING_PRIVATE_KEY_PASSWORD={raw_pass}\n")
@@ -49,9 +57,8 @@ def main():
         os.environ["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"] = raw_pass
         print("GITHUB_ENV not found (local run). Set variables in current process only.")
 
-    # Print key info (without revealing the actual key)
+    # Print key metadata only (never log secret contents or prefixes)
     print(f"Key length: {len(signing_key)} characters")
-    print(f"Key starts with: {signing_key[:20]}...")
     print(f"Password length: {len(raw_pass)} characters")
 
 if __name__ == "__main__":

@@ -15,11 +15,23 @@ if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_A
 
 const fetchWithTimeout = (url: URL | RequestInfo, options: RequestInit = {}, timeoutMs = 15000): Promise<Response> => {
   const controller = new AbortController();
+  const callerSignal = options.signal;
+
+  if (callerSignal?.aborted) {
+    controller.abort(callerSignal.reason);
+  }
+
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+
   const id = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, {
     ...options,
-    signal: controller.signal
-  }).finally(() => clearTimeout(id));
+    signal: controller.signal,
+  }).finally(() => {
+    clearTimeout(id);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  });
 };
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
